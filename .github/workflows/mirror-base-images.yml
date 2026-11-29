@@ -54,6 +54,7 @@ jobs:
       matrix:
         image:
           - { source: "ubuntu:22.04", repo: "labops-ubuntu", tag: "22.04" }
+          - { source: "quay.io/centos/centos:stream9", repo: "labops-centos", tag: "stream9" }
           - { source: "gitea/gitea:latest", repo: "labops-git-server", tag: "latest" }
           - { source: "python:3.12-alpine", repo: "labops-python", tag: "3.12-alpine" }
           - { source: "node:20-alpine", repo: "labops-node", tag: "20-alpine" }

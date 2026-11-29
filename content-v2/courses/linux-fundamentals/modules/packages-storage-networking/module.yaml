@@ -1,0 +1,17 @@
+id: packages-storage-networking
+title: Packages, Storage & Networking
+description: Manage RPM packages with dnf and rpm, reclaim disk space and inodes safely, and diagnose listening sockets, ports, and DNS resolution.
+order: 4
+items:
+  - type: chapter
+    id: chapter-10
+  - type: lab
+    id: lab-10
+  - type: chapter
+    id: chapter-11
+  - type: lab
+    id: lab-11
+  - type: chapter
+    id: chapter-12
+  - type: lab
+    id: lab-12

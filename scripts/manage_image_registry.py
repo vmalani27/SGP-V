@@ -64,6 +64,7 @@ def check_missing(slug: str | None) -> dict:
     expected_apps = ["frontend", "orchestrator", "content-sync", "proxy"]
     expected_labs = [
         "labops-ubuntu",
+        "labops-centos",
         "labops-docker",
         "labops-docker-fundamentals",
         "labops-docker-build",

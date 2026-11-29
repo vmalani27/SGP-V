@@ -235,6 +235,17 @@ jobs:
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-ubuntu:${{ steps.tags.outputs.branch }}"
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-ubuntu:${{ steps.tags.outputs.sha }}"
 
+      # 1b. Base Image: labops-centos
+      - name: Build & Push Lab Base Image (lab-centos)
+        run: |
+          docker build \
+            --build-arg BASE_IMAGE="${{ env.ECR_PUBLIC_REGISTRY }}/labops-centos:stream9" \
+            -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-centos:${{ steps.tags.outputs.branch }}" \
+            -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-centos:${{ steps.tags.outputs.sha }}" \
+            -f ./orchestrator/lab-images/Dockerfile.centos ./orchestrator/lab-images
+          docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-centos:${{ steps.tags.outputs.branch }}"
+          docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-centos:${{ steps.tags.outputs.sha }}"
+
       # 2. DinD Image: labops-docker
       - name: Build & Push Lab Image (lab-docker)
         run: |
@@ -312,7 +323,7 @@ jobs:
           [ "${{ needs.changes.outputs.orchestrator }}" == "true" ] && [ "${{ needs.build-orchestrator.result }}" == "success" ] && IMAGES+=("labops-orchestrator:${SHA}")
           [ "${{ needs.changes.outputs.frontend }}" == "true" ] && [ "${{ needs.build-frontend.result }}" == "success" ] && IMAGES+=("labops-frontend:${SHA}")
           [ "${{ needs.changes.outputs.content_sync }}" == "true" ] && [ "${{ needs.build-content-sync.result }}" == "success" ] && IMAGES+=("labops-content-sync:${SHA}")
-          [ "${{ needs.changes.outputs.lab_images }}" == "true" ] && [ "${{ needs.build-lab-images.result }}" == "success" ] && IMAGES+=("labops-ubuntu:${SHA}" "labops-docker:${SHA}" "labops-docker-fundamentals:${SHA}" "labops-docker-build:${SHA}" "labops-git-fundamentals:${SHA}")
+          [ "${{ needs.changes.outputs.lab_images }}" == "true" ] && [ "${{ needs.build-lab-images.result }}" == "success" ] && IMAGES+=("labops-ubuntu:${SHA}" "labops-centos:${SHA}" "labops-docker:${SHA}" "labops-docker-fundamentals:${SHA}" "labops-docker-build:${SHA}" "labops-git-fundamentals:${SHA}")
 
           echo "==> Built images to audit: ${IMAGES[@]}"
 

@@ -1,0 +1,97 @@
+id: lab-8
+title: Operating systemd Services and Reading Logs
+difficulty: beginner
+estimated_time: 15
+tags:
+  - linux
+  - systemd
+  - systemctl
+  - journalctl
+environment: centos-basic
+
+objectives:
+  - Understand active vs enabled service states
+  - Start and enable nginx via systemctl
+  - Verify service HTTP response and inspect systemd journal entries
+
+setup:
+  - command: >-
+      systemctl stop nginx 2>/dev/null || true;
+      systemctl disable nginx 2>/dev/null || true;
+      rm -f /home/student/nginx-state.txt
+
+tasks:
+  - id: active-vs-enabled
+    summary: Distinguish active vs enabled states in systemd.
+    prompt: >-
+      You run `sudo systemctl start nginx` without running `enable`. What happens
+      after the server reboots?
+    type: multiple_choice
+    options:
+      - "nginx stops at shutdown and does not start automatically on boot because it is active only, not enabled."
+      - "nginx restarts automatically on boot because systemd remembers every manually started service."
+      - "nginx fails to start initially unless enable was executed first."
+      - "systemd converts start into enable after 60 seconds of uptime."
+    validation:
+      expected_answer: "nginx stops at shutdown and does not start automatically on boot because it is active only, not enabled."
+    error_message: >-
+      That does not reflect how systemd separates runtime activation from boot enablement.
+
+  - id: start-and-enable-nginx
+    summary: Start nginx now and enable it to start on boot.
+    prompt: >-
+      Start the `nginx` systemd service and configure it to launch automatically
+      at system boot.
+    type: terminal_action
+    hints:
+      - "Use `systemctl` to both activate `nginx` now and enable its unit."
+    solution:
+      command: "sudo systemctl enable --now nginx"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys
+        a = subprocess.run(['systemctl', 'is-active', 'nginx'], capture_output=True, text=True).stdout.strip()
+        e = subprocess.run(['systemctl', 'is-enabled', 'nginx'], capture_output=True, text=True).stdout.strip()
+        if a == 'active' and e == 'enabled':
+            print('RESULT_OK')
+        else:
+            print(f'active={a}, enabled={e}')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      nginx is either not active or not enabled in systemd.
+
+  - id: verify-nginx-and-journal
+    summary: Confirm nginx serves HTTP traffic and inspect its journal.
+    prompt: >-
+      Verify `nginx` is serving HTTP responses on `http://127.0.0.1` and record
+      the HTTP status code returned by `curl` along with `nginx`'s active status
+      into `~/nginx-state.txt` formatted as `<http_code> <active_state>` (e.g., `200 active`).
+    type: terminal_action
+    hints:
+      - "Query `http://127.0.0.1` with `curl -o /dev/null -s -w '%{http_code}'` and check `systemctl is-active nginx`."
+    solution:
+      command: "echo \"$(curl -o /dev/null -s -w '%{http_code}' http://127.0.0.1) $(systemctl is-active nginx)\" > ~/nginx-state.txt"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        p = os.path.expanduser('~/nginx-state.txt')
+        if not os.path.isfile(p):
+            print('Missing ~/nginx-state.txt')
+            sys.exit(0)
+        val = open(p).read().strip()
+        if val in ('200 active', '403 active'):
+            print('RESULT_OK')
+        else:
+            print(f'Unexpected state recorded: {val!r}')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/nginx-state.txt is missing or does not contain the HTTP status code and active state.
+
+completion:
+  required_tasks: all

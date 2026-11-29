@@ -1,0 +1,17 @@
+id: shell-and-filesystem
+title: Shell Navigation & Text Streams
+description: Navigate the Linux filesystem hierarchy, control stdout/stderr and exit codes, and triage logs from the command line.
+order: 1
+items:
+  - type: chapter
+    id: chapter-1
+  - type: lab
+    id: lab-1
+  - type: chapter
+    id: chapter-2
+  - type: lab
+    id: lab-2
+  - type: chapter
+    id: chapter-3
+  - type: lab
+    id: lab-3

@@ -19,7 +19,10 @@ IMAGE_ALIASES = {
     "docker-build": "labops-docker-build:latest",
     "docker": "labops-docker:latest",
     "ubuntu": "labops-ubuntu:latest",
+    "centos": "labops-centos:latest",
+    "centos-basic": "labops-centos:latest",
     "linux-basic": "labops-ubuntu:latest",
+    "linux-fundamentals": "labops-centos:latest",
     "docker-basic": "labops-docker:latest",
     "docker-fundamentals": "labops-docker-fundamentals:latest",
     "git": "labops-git-fundamentals:latest",
@@ -34,6 +37,7 @@ def get_canonical_ecr_ref(normalized_image: str) -> str | None:
     tag = IMAGE_TAG
     mapping = {
         "labops-ubuntu:latest": f"{registry}/labops-ubuntu:{tag}",
+        "labops-centos:latest": f"{registry}/labops-centos:{tag}",
         "labops-docker:latest": f"{registry}/labops-docker:{tag}",
         "labops-docker-fundamentals:latest": f"{registry}/labops-docker-fundamentals:{tag}",
         "labops-docker-build:latest": f"{registry}/labops-docker-build:{tag}",
@@ -58,6 +62,8 @@ def resolve_image(image: str = "", module_id: str = "", course_id: str = "") -> 
 
     # Infer from course_id
     if course_id:
+        if "linux" in course_id or "centos" in course_id:
+            return "labops-centos:latest"
         if "git" in course_id:
             return "labops-git-fundamentals:latest"
         if "docker" in course_id:

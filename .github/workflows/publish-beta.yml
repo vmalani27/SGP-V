@@ -44,6 +44,7 @@ jobs:
       content_sync: ${{ steps.filter.outputs.content_sync }}
       proxy: ${{ steps.filter.outputs.proxy }}
       lab_ubuntu: ${{ steps.filter.outputs.lab_ubuntu }}
+      lab_centos: ${{ steps.filter.outputs.lab_centos }}
       lab_docker: ${{ steps.filter.outputs.lab_docker }}
       lab_docker_fundamentals: ${{ steps.filter.outputs.lab_docker_fundamentals }}
       lab_docker_build: ${{ steps.filter.outputs.lab_docker_build }}
@@ -75,6 +76,8 @@ jobs:
               - 'proxy/**'
             lab_ubuntu:
               - 'orchestrator/lab-images/Dockerfile.ubuntu'
+            lab_centos:
+              - 'orchestrator/lab-images/Dockerfile.centos'
             lab_docker:
               - 'orchestrator/lab-images/Dockerfile.docker'
             lab_docker_fundamentals:
@@ -172,6 +175,7 @@ jobs:
           NEED_SYNC=$(jq -r '."content-sync"' missing.json)
           NEED_PROXY=$(jq -r '.proxy' missing.json)
           NEED_UBUNTU=$(jq -r '."labops-ubuntu"' missing.json)
+          NEED_CENTOS=$(jq -r '."labops-centos"' missing.json)
           NEED_DOCKER=$(jq -r '."labops-docker"' missing.json)
           NEED_FUND=$(jq -r '."labops-docker-fundamentals"' missing.json)
           NEED_BUILD=$(jq -r '."labops-docker-build"' missing.json)
@@ -239,6 +243,18 @@ jobs:
               --remote "${REG}/labops-ubuntu:${BETA_TAG}" --digest "${UBUNTU_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-ubuntu:latest"
           else
             echo "==> Skipping labops-ubuntu: unchanged and registered in DynamoDB."
+          fi
+
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_centos }}" = "true" ] || [ "${NEED_CENTOS}" = "false" ]; then
+            echo "==> Building labops-centos..."
+            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-centos:stream9" \
+              -t "${REG}/labops-centos:beta" -t "${REG}/labops-centos:${BETA_TAG}" \
+              -f ./orchestrator/lab-images/Dockerfile.centos --push ./orchestrator/lab-images
+            CENTOS_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-centos:beta" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-centos \
+              --remote "${REG}/labops-centos:${BETA_TAG}" --digest "${CENTOS_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-centos:latest"
+          else
+            echo "==> Skipping labops-centos: unchanged and registered in DynamoDB."
           fi
 
           if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_docker }}" = "true" ] || [ "${{ needs.changes.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_DOCKER}" = "false" ]; then

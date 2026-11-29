@@ -151,6 +151,9 @@ jobs:
           docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:22.04" -t "${REG}/labops-ubuntu:${TAG}" -f ./orchestrator/lab-images/Dockerfile.ubuntu --push ./orchestrator/lab-images
           UBUNTU_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ubuntu:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
+          docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-centos:stream9" -t "${REG}/labops-centos:${TAG}" -f ./orchestrator/lab-images/Dockerfile.centos --push ./orchestrator/lab-images
+          CENTOS_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-centos:${TAG}" --raw | sha256sum | cut -d' ' -f1)
+
           docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:${TAG}" -t "${REG}/labops-docker:${TAG}" -f ./orchestrator/lab-images/Dockerfile.docker --push ./orchestrator/lab-images
           DOCKER_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
@@ -172,6 +175,7 @@ jobs:
             "proxy": { "remote": "${REG}/labops-proxy:${TAG}", "digest": "sha256:${PROXY_DIGEST}" },
             "git-server": { "remote": "${REG}/labops-git-server:latest", "digest": "" },
             "labops-ubuntu": { "remote": "${REG}/labops-ubuntu:${TAG}", "digest": "sha256:${UBUNTU_DIGEST}", "alias": "labops-ubuntu:latest" },
+            "labops-centos": { "remote": "${REG}/labops-centos:${TAG}", "digest": "sha256:${CENTOS_DIGEST}", "alias": "labops-centos:latest" },
             "labops-docker": { "remote": "${REG}/labops-docker:${TAG}", "digest": "sha256:${DOCKER_DIGEST}", "alias": "labops-docker:latest" },
             "labops-docker-fundamentals": { "remote": "${REG}/labops-docker-fundamentals:${TAG}", "digest": "sha256:${FUND_DIGEST}", "alias": "labops-docker-fundamentals:${TAG}" },
             "labops-docker-build": { "remote": "${REG}/labops-docker-build:${TAG}", "digest": "sha256:${BUILD_DIGEST}", "alias": "labops-docker-build:${TAG}" },

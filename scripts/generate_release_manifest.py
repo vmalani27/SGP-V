@@ -76,6 +76,11 @@ def generate_release_manifest(
                 "digest": "",
                 "alias": "labops-ubuntu:latest",
             },
+            "labops-centos": {
+                "remote": f"{registry_base}/labops-centos:{tag}",
+                "digest": "",
+                "alias": "labops-centos:latest",
+            },
             "labops-docker": {
                 "remote": f"{registry_base}/labops-docker:{tag}",
                 "digest": "",
