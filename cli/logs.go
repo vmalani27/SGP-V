@@ -14,11 +14,17 @@ func RunLogs() bool {
 		}
 	}
 
-	containers := []string{"labops-proxy", "labops-frontend", "labops-orchestrator", "labops-git-server", "labops-content-sync"}
+	containers := []string{"labops-proxy", "labops-frontend", "labops-orchestrator", "labops-git-server"}
 	foundLogs := false
 
-	Println("LabOps Service Logs (last 40 lines per container)")
+	Println("LabOps Service Logs (last 40 lines per service)")
 	Println("==================================================")
+
+	if daemonLogs := readDaemonLogs(40); daemonLogs != "" {
+		foundLogs = true
+		Println("\n--- Daemon: content-sync ---")
+		Println(daemonLogs)
+	}
 
 	for _, c := range containers {
 		out, stderr, err := RunDockerCmd(wslDistro, "logs", "--tail", "40", c)

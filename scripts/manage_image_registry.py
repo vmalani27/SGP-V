@@ -61,7 +61,7 @@ def check_missing(slug: str | None) -> dict:
     table_apps = ddb.Table(get_required_env("DYNAMODB_TABLE_APPS"))
     table_labs = ddb.Table(get_required_env("DYNAMODB_TABLE_LABS"))
 
-    expected_apps = ["frontend", "orchestrator", "content-sync", "proxy"]
+    expected_apps = ["frontend", "orchestrator", "proxy"]
     expected_labs = [
         "labops-ubuntu",
         "labops-centos",
@@ -175,6 +175,8 @@ def export_manifest(slug: str | None, output_file: str):
 
     for item in app_items:
         key = item["image_name"]
+        if key == "content-sync":
+            continue
         images_manifest[key] = {
             "remote": item["remote"],
             "digest": item["image_digest"],

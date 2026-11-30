@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// ContentVersionInfo represents the metadata published in latest.json.
+// ContentVersionInfo represents the metadata published in latest.json or release manifests.
 type ContentVersionInfo struct {
 	Version        string          `json:"version"`
 	ArtifactSHA256 string          `json:"artifact_sha256"`
@@ -24,6 +24,37 @@ type ContentVersionInfo struct {
 	FromVersion    *string         `json:"from_version,omitempty"`
 	Changes        json.RawMessage `json:"changes,omitempty"`
 	DownloadURL    string          `json:"download_url,omitempty"`
+	CatalogURL     string          `json:"catalog_url,omitempty"`
+}
+
+// ContentSyncer manages CDN/local curriculum content synchronization with ETag caching.
+type ContentSyncer struct {
+	cdnURL     string
+	channel    string
+	contentDir string
+	interval   time.Duration
+	client     *http.Client
+	lastETag   string
+}
+
+// NewContentSyncer constructs a ContentSyncer configured for the given CDN, channel, and directory.
+func NewContentSyncer(cdnURL string, channel string, contentDir string, interval time.Duration) *ContentSyncer {
+	if contentDir == "" {
+		contentDir = GetContentDir()
+	}
+	if channel == "" {
+		channel = "dev"
+	}
+	if interval <= 0 {
+		interval = 15 * time.Minute
+	}
+	return &ContentSyncer{
+		cdnURL:     strings.TrimRight(cdnURL, "/"),
+		channel:    channel,
+		contentDir: contentDir,
+		interval:   interval,
+		client:     &http.Client{Timeout: 60 * time.Second},
+	}
 }
 
 // GetContentDir returns the host directory where course content is cached.
@@ -40,45 +71,7 @@ func GetContentDir() string {
 
 // ReadLocalContentVersion returns the version currently installed on host disk, if any.
 func ReadLocalContentVersion() string {
-	contentDir := GetContentDir()
-	verBytes, err := os.ReadFile(filepath.Join(contentDir, "version"))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(verBytes))
-}
-
-// fetchRemoteVersion fetches latest.json from CloudFront / S3 CDN.
-func fetchRemoteVersion(cdnURL string, timeout time.Duration) (*ContentVersionInfo, error) {
-	if cdnURL == "" {
-		return nil, fmt.Errorf("no CDN URL provided")
-	}
-	url := strings.TrimRight(cdnURL, "/") + "/latest.json"
-	client := http.Client{Timeout: timeout}
-
-	resp, err := client.Get(url)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status %d from %s", resp.StatusCode, url)
-	}
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var info ContentVersionInfo
-	if err := json.Unmarshal(data, &info); err != nil {
-		return nil, fmt.Errorf("invalid latest.json: %v", err)
-	}
-	if info.Version == "" {
-		return nil, fmt.Errorf("empty version in latest.json")
-	}
-	return &info, nil
+	return ReadLocalContentVersionFrom(GetContentDir())
 }
 
 // findLocalOutVersion checks if out/latest.json exists in local repo.
@@ -181,24 +174,159 @@ func atomicSwap(tmpDir, targetDir string) error {
 	return nil
 }
 
-// SyncCourseContent downloads, verifies, and atomically installs course content on the host.
-func SyncCourseContent(cdnURL string, verbose bool) error {
-	targetDir := GetContentDir()
-	currentVer := ReadLocalContentVersion()
+func resolveCDNResourceURL(cdnURL string, rawURL string, defaultPath string) string {
+	base := strings.TrimRight(cdnURL, "/")
+	if rawURL == "" {
+		return base + defaultPath
+	}
+	if strings.HasPrefix(rawURL, "/") {
+		return base + rawURL
+	}
+	return rawURL
+}
 
-	// 1. Resolve target version
+func (s *ContentSyncer) hasValidLocalContent() bool {
+	if ReadLocalContentVersionFrom(s.contentDir) == "" {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(s.contentDir, "data", "courses"))
+	return err == nil && fi.IsDir()
+}
+
+// ReadLocalContentVersionFrom returns the installed content version in contentDir.
+func ReadLocalContentVersionFrom(contentDir string) string {
+	verBytes, err := os.ReadFile(filepath.Join(contentDir, "version"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(verBytes))
+}
+
+func (s *ContentSyncer) fetchManifestOrVersion() (info *ContentVersionInfo, etag string, notModified bool, err error) {
+	if s.cdnURL == "" {
+		return nil, "", false, fmt.Errorf("no CDN URL configured")
+	}
+
+	reqClient := &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: s.client.Transport,
+	}
+	doGet := func(targetURL string, useETag bool) (*http.Response, error) {
+		req, rErr := http.NewRequest(http.MethodGet, targetURL, nil)
+		if rErr != nil {
+			return nil, rErr
+		}
+		if useETag && s.lastETag != "" {
+			req.Header.Set("If-None-Match", s.lastETag)
+		}
+		return reqClient.Do(req)
+	}
+
+	// 1. Prefer channel release manifest (<cdn>/releases/<channel>.json)
+	manifestURL := fmt.Sprintf("%s/releases/%s.json", s.cdnURL, s.channel)
+	resp, reqErr := doGet(manifestURL, true)
+	if reqErr == nil {
+		if resp.StatusCode == http.StatusNotModified {
+			resp.Body.Close()
+			if s.hasValidLocalContent() {
+				return nil, s.lastETag, true, nil
+			}
+			s.lastETag = ""
+			resp, reqErr = doGet(manifestURL, false)
+		}
+	}
+
+	if reqErr == nil && resp != nil {
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			bodyBytes, rErr := io.ReadAll(resp.Body)
+			if rErr != nil {
+				return nil, "", false, rErr
+			}
+			etag = resp.Header.Get("ETag")
+			var relManifest ReleaseManifest
+			if json.Unmarshal(bodyBytes, &relManifest) == nil && relManifest.Content.Version != "" {
+				return &ContentVersionInfo{
+					Version:        relManifest.Content.Version,
+					ArtifactSHA256: relManifest.Content.ArtifactSHA256,
+					PublishedAt:    relManifest.PublishedAt,
+					DownloadURL:    relManifest.Content.ArchiveURL,
+					CatalogURL:     relManifest.Content.CatalogURL,
+				}, etag, false, nil
+			}
+			var direct ContentVersionInfo
+			if json.Unmarshal(bodyBytes, &direct) == nil && direct.Version != "" {
+				return &direct, etag, false, nil
+			}
+		} else if resp.StatusCode != http.StatusNotFound {
+			reqErr = fmt.Errorf("unexpected status %d from %s", resp.StatusCode, manifestURL)
+		}
+	}
+
+	// 2. Fallback to <cdn>/latest.json
+	latestURL := s.cdnURL + "/latest.json"
+	fResp, fErr := doGet(latestURL, true)
+	if fErr != nil {
+		if reqErr != nil {
+			return nil, "", false, reqErr
+		}
+		return nil, "", false, fErr
+	}
+	if fResp.StatusCode == http.StatusNotModified {
+		fResp.Body.Close()
+		if s.hasValidLocalContent() {
+			return nil, s.lastETag, true, nil
+		}
+		s.lastETag = ""
+		fResp, fErr = doGet(latestURL, false)
+		if fErr != nil {
+			return nil, "", false, fErr
+		}
+	}
+	defer fResp.Body.Close()
+
+	if fResp.StatusCode != http.StatusOK {
+		return nil, "", false, fmt.Errorf("unexpected status %d from %s", fResp.StatusCode, latestURL)
+	}
+	bodyBytes, rErr := io.ReadAll(fResp.Body)
+	if rErr != nil {
+		return nil, "", false, rErr
+	}
+	var latestInfo ContentVersionInfo
+	if err := json.Unmarshal(bodyBytes, &latestInfo); err != nil {
+		return nil, "", false, fmt.Errorf("invalid latest.json: %v", err)
+	}
+	if latestInfo.Version == "" {
+		return nil, "", false, fmt.Errorf("empty version in latest.json")
+	}
+	return &latestInfo, fResp.Header.Get("ETag"), false, nil
+}
+
+// SyncOnce checks for a newer curriculum release and atomically swaps contentDir/data if updated.
+func (s *ContentSyncer) SyncOnce(verbose bool) error {
+	targetDir := s.contentDir
+	currentVer := ReadLocalContentVersionFrom(targetDir)
+
 	var info *ContentVersionInfo
 	var localOutDir string
-	var downloadURL string
 	var isLocal bool
+	var etag string
 
-	// Try remote CDN first
-	remoteInfo, err := fetchRemoteVersion(cdnURL, 4*time.Second)
-	if err == nil && remoteInfo != nil {
-		info = remoteInfo
-		downloadURL = strings.TrimRight(cdnURL, "/") + fmt.Sprintf("/published/%s/content.tar.gz", info.Version)
-	} else {
-		// Fallback to local repo out/
+	if s.cdnURL != "" {
+		remoteInfo, remoteETag, notModified, err := s.fetchManifestOrVersion()
+		if notModified {
+			if verbose {
+				fmt.Printf("Course content is up to date (version %s)\n", currentVer)
+			}
+			return nil
+		}
+		if err == nil && remoteInfo != nil {
+			info = remoteInfo
+			etag = remoteETag
+		}
+	}
+
+	if info == nil {
 		localInfo, outDir, lErr := findLocalOutVersion()
 		if lErr == nil && localInfo != nil {
 			info = localInfo
@@ -217,37 +345,42 @@ func SyncCourseContent(cdnURL string, verbose bool) error {
 		return fmt.Errorf("could not resolve course content from CDN or local files")
 	}
 
-	// 2. Check if already current
-	if currentVer == info.Version {
-		// Verify required structure is intact
-		if _, err := os.Stat(filepath.Join(targetDir, "data", "courses")); err == nil {
-			if verbose {
-				fmt.Printf("Course content is up to date (version %s)\n", currentVer)
-			}
-			return nil
+	if info.Version == "" || info.Version == "dev" || info.Version == "stable" {
+		if verbose {
+			fmt.Printf("Course content: No published content version in manifest (%s)\n", info.Version)
 		}
+		return nil
+	}
+
+	// Check if already current
+	if currentVer == info.Version && s.hasValidLocalContent() {
+		if etag != "" {
+			s.lastETag = etag
+		}
+		if verbose {
+			fmt.Printf("Course content is up to date (version %s)\n", currentVer)
+		}
+		return nil
 	}
 
 	if verbose {
 		fmt.Printf("Updating course content to version %s...\n", info.Version)
 	}
 
-	// 3. Prepare temporary extraction workspace
-	parentDir := filepath.Dir(targetDir)
-	_ = os.MkdirAll(parentDir, 0o755)
-	tmpDir := filepath.Join(parentDir, fmt.Sprintf("content_tmp_%s_%d", info.Version, time.Now().UnixNano()))
-	_ = os.RemoveAll(tmpDir)
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		return fmt.Errorf("failed to create content dir: %v", err)
+	}
 
-	tmpDataDir := filepath.Join(tmpDir, "data")
+	tmpDataDir := filepath.Join(targetDir, fmt.Sprintf("data_tmp_%s_%d", info.Version, time.Now().UnixNano()))
+	_ = os.RemoveAll(tmpDataDir)
 	if err := os.MkdirAll(tmpDataDir, 0o755); err != nil {
 		return fmt.Errorf("failed to create temp content dir: %v", err)
 	}
 	defer func() {
-		// Ensure cleanup if function returns early
-		_ = os.RemoveAll(tmpDir)
+		_ = os.RemoveAll(tmpDataDir)
 	}()
 
-	// 4. Read tarball (from remote CDN or local out/)
+	// Read tarball (from remote CDN or local out/)
 	var gzBytes []byte
 	if isLocal {
 		tarPath := filepath.Join(localOutDir, "published", info.Version, "content.tar.gz")
@@ -257,8 +390,8 @@ func SyncCourseContent(cdnURL string, verbose bool) error {
 			return fmt.Errorf("failed to read local content tarball: %v", rErr)
 		}
 	} else {
-		client := http.Client{Timeout: 60 * time.Second}
-		resp, err := client.Get(downloadURL)
+		downloadURL := resolveCDNResourceURL(s.cdnURL, info.DownloadURL, fmt.Sprintf("/published/%s/content.tar.gz", info.Version))
+		resp, err := s.client.Get(downloadURL)
 		if err != nil {
 			return fmt.Errorf("failed to download content from %s: %v", downloadURL, err)
 		}
@@ -273,7 +406,7 @@ func SyncCourseContent(cdnURL string, verbose bool) error {
 		}
 	}
 
-	// 5. Decompress gzip
+	// Decompress gzip
 	gzReader, err := gzip.NewReader(bytes.NewReader(gzBytes))
 	if err != nil {
 		return fmt.Errorf("corrupt content gzip archive: %v", err)
@@ -284,7 +417,7 @@ func SyncCourseContent(cdnURL string, verbose bool) error {
 		return fmt.Errorf("failed to decompress content tarball: %v", err)
 	}
 
-	// 6. Verify checksum (uncompressed tar SHA-256 matches manifest)
+	// Verify checksum (uncompressed tar SHA-256 matches manifest)
 	if info.ArtifactSHA256 != "" {
 		hasher := sha256.New()
 		hasher.Write(uncompressedBytes)
@@ -294,12 +427,11 @@ func SyncCourseContent(cdnURL string, verbose bool) error {
 		}
 	}
 
-	// 7. Extract tar entries into tmpDir/data
+	// Extract tar entries into tmpDataDir
 	if err := extractTar(bytes.NewReader(uncompressedBytes), tmpDataDir); err != nil {
 		return fmt.Errorf("failed to extract content tar: %v", err)
 	}
 
-	// 8. Write catalog.json and metadata files into tmpDir
 	// Fetch or copy catalog.json
 	var catalogBytes []byte
 	if isLocal {
@@ -308,21 +440,40 @@ func SyncCourseContent(cdnURL string, verbose bool) error {
 			catalogBytes, _ = os.ReadFile(filepath.Join(localOutDir, "catalog.json"))
 		}
 	} else {
-		catURL := strings.TrimRight(cdnURL, "/") + "/catalog.json"
-		client := http.Client{Timeout: 8 * time.Second}
-		if cResp, err := client.Get(catURL); err == nil && cResp.StatusCode == http.StatusOK {
-			catalogBytes, _ = io.ReadAll(cResp.Body)
+		catURL := resolveCDNResourceURL(s.cdnURL, info.CatalogURL, "/catalog.json")
+		catClient := http.Client{
+			Timeout:   8 * time.Second,
+			Transport: s.client.Transport,
+		}
+		if cResp, err := catClient.Get(catURL); err == nil {
+			if cResp.StatusCode == http.StatusOK {
+				catalogBytes, _ = io.ReadAll(cResp.Body)
+			}
 			cResp.Body.Close()
 		}
 	}
 
 	if len(catalogBytes) > 0 {
 		_ = os.WriteFile(filepath.Join(tmpDataDir, "catalog.json"), catalogBytes, 0o644)
-		_ = os.WriteFile(filepath.Join(tmpDir, "catalog.json"), catalogBytes, 0o644)
 	}
 
-	// Write version marker and changes.json
-	_ = os.WriteFile(filepath.Join(tmpDir, "version"), []byte(info.Version+"\n"), 0o644)
+	// Verify structural integrity of extracted directory before swap
+	if _, err := os.Stat(filepath.Join(tmpDataDir, "courses")); err != nil {
+		return fmt.Errorf("content verification failed: missing courses/ directory in archive")
+	}
+
+	// Atomic Directory Swap on contentDir/data (preserves contentDir bind-mount inode for running containers)
+	activeDataDir := filepath.Join(targetDir, "data")
+	if err := atomicSwap(tmpDataDir, activeDataDir); err != nil {
+		return fmt.Errorf("atomic directory swap failed: %v", err)
+	}
+
+	if len(catalogBytes) > 0 {
+		_ = os.WriteFile(filepath.Join(targetDir, "catalog.json"), catalogBytes, 0o644)
+	}
+
+	// Write version marker and changes.json after active data swap
+	_ = os.WriteFile(filepath.Join(targetDir, "version"), []byte(info.Version+"\n"), 0o644)
 
 	changesData := map[string]interface{}{
 		"version":      info.Version,
@@ -334,20 +485,49 @@ func SyncCourseContent(cdnURL string, verbose bool) error {
 		changesData["updatedAt"] = time.Now().UTC().Format(time.RFC3339)
 	}
 	changesBytes, _ := json.MarshalIndent(changesData, "", "  ")
-	_ = os.WriteFile(filepath.Join(tmpDir, "changes.json"), append(changesBytes, '\n'), 0o644)
+	_ = os.WriteFile(filepath.Join(targetDir, "changes.json"), append(changesBytes, '\n'), 0o644)
 
-	// 9. Verify structural integrity of extracted directory
-	if _, err := os.Stat(filepath.Join(tmpDataDir, "courses")); err != nil {
-		return fmt.Errorf("content verification failed: missing courses/ directory in archive")
-	}
-
-	// 10. Atomic Directory Swap
-	if err := atomicSwap(tmpDir, targetDir); err != nil {
-		return fmt.Errorf("atomic directory swap failed: %v", err)
+	if etag != "" {
+		s.lastETag = etag
 	}
 
 	if verbose {
 		fmt.Printf("Course content installed successfully (version %s)\n", info.Version)
 	}
 	return nil
+}
+
+// SyncCourseContent downloads, verifies, and atomically installs course content on the host.
+func SyncCourseContent(cdnURL string, verbose bool) error {
+	syncer := NewContentSyncer(cdnURL, selectedChannel(), GetContentDir(), 15*time.Minute)
+	return syncer.SyncOnce(verbose)
+}
+
+// RunLoop runs periodic background content synchronization until stopCh is closed.
+func (s *ContentSyncer) RunLoop(stopCh <-chan struct{}, logFn func(format string, args ...any)) {
+	if logFn == nil {
+		logFn = func(string, ...any) {}
+	}
+	logFn("[content-sync] Starting background sync (channel=%s, cdn=%s, dir=%s, interval=%v)", s.channel, s.cdnURL, s.contentDir, s.interval)
+
+	if strings.ToLower(os.Getenv("SYNC_ON_START")) != "false" {
+		if err := s.SyncOnce(true); err != nil {
+			logFn("[content-sync] Initial sync warning: %v", err)
+		}
+	}
+
+	ticker := time.NewTicker(s.interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-stopCh:
+			logFn("[content-sync] Stopping background sync...")
+			return
+		case <-ticker.C:
+			if err := s.SyncOnce(true); err != nil {
+				logFn("[content-sync] Sync check error: %v", err)
+			}
+		}
+	}
 }

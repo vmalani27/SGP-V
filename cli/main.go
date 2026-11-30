@@ -54,6 +54,8 @@ func main() {
 		success = RunLogs()
 	case "status":
 		success = RunStatus()
+	case "_daemon":
+		success = RunDaemon()
 	case "help", "-h", "--help":
 		PrintHelp()
 		os.Exit(0)

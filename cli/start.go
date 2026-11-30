@@ -677,6 +677,7 @@ func StartNativeStack(wslDistro string) bool {
 
 	// Fast-path: if workspace is already running and healthy
 	if IsAlreadyHealthy() {
+		_ = ensureSyncDaemonRunning(selectedChannel())
 		Println("LabOps is already running at http://localhost:3000")
 		_ = OpenBrowser("http://localhost:3000")
 		return true
@@ -712,7 +713,6 @@ func StartNativeStack(wslDistro string) bool {
 	cdnURL := GetContentCDNURL()
 
 	gitImage := reg + "/labops-git-server:latest"
-	syncImage := reg + "/labops-content-sync:" + imageTag
 	orchImage := reg + "/labops-orchestrator:" + imageTag
 	feImage := reg + "/labops-frontend:" + imageTag
 	proxyImage := reg + "/labops-proxy:" + imageTag
@@ -731,8 +731,6 @@ func StartNativeStack(wslDistro string) bool {
 		switch img.Key {
 		case "git-server":
 			gitImage = img.Remote
-		case "content-sync":
-			syncImage = img.Remote
 		case "orchestrator":
 			orchImage = img.Remote
 		case "frontend":
@@ -807,25 +805,9 @@ func StartNativeStack(wslDistro string) bool {
 		return false
 	}
 
-	// Content Sync
-	syncCmd := []string{
-		"run", "-d",
-		"--name", "labops-content-sync",
-		"--net", "labops-net",
-		"--net-alias", "content-sync",
-		"--restart", "unless-stopped",
-		"-v", contentVol + ":/content:rw",
-		"-e", "CDN_URL=" + cdnURL,
-		"-e", "LABOPS_CHANNEL=" + chanName,
-		"-e", "CONTENT_DIR=/content",
-		"-e", "SYNC_INTERVAL=15m",
-		"-e", "SYNC_ON_START=true",
-		syncImage,
-	}
-	if _, stderr, err := RunDockerCmd(wslDistro, syncCmd...); err != nil {
-		Println("FAILED")
-		Printf("Error starting Content Sync: %s\n", stderr)
-		return false
+	// Content Sync (embedded background daemon on host)
+	if err := ensureSyncDaemonRunning(chanName); err != nil {
+		Printf("Warning: Background content-sync daemon could not start: %v ", err)
 	}
 
 	// Orchestrator

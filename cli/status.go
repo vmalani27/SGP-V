@@ -26,7 +26,6 @@ func RunStatus() bool {
 		{Name: "labops-frontend", Key: "Frontend", Label: ""},
 		{Name: "labops-orchestrator", Key: "Orchestrator Engine", Label: ""},
 		{Name: "labops-git-server", Key: "Git Server", Label: "http://localhost:3001"},
-		{Name: "labops-content-sync", Key: "Content Sync", Label: ""},
 	}
 
 	Println("LabOps Stack Status:")
@@ -46,6 +45,13 @@ func RunStatus() bool {
 		} else {
 			Printf("  [STOP] %-22s Stopped\n", s.Key)
 		}
+	}
+
+	if daemonRunning, daemonPID := isSyncDaemonRunning(); daemonRunning {
+		anyRunning = true
+		Printf("  [OK]   %-22s running (pid %d)\n", "Content Sync", daemonPID)
+	} else {
+		Printf("  [STOP] %-22s Stopped\n", "Content Sync")
 	}
 
 	Println("--------------------------------------------------")

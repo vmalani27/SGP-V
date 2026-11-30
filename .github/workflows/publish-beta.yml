@@ -41,7 +41,6 @@ jobs:
       workflow: ${{ steps.filter.outputs.workflow }}
       frontend: ${{ steps.filter.outputs.frontend }}
       orchestrator: ${{ steps.filter.outputs.orchestrator }}
-      content_sync: ${{ steps.filter.outputs.content_sync }}
       proxy: ${{ steps.filter.outputs.proxy }}
       lab_ubuntu: ${{ steps.filter.outputs.lab_ubuntu }}
       lab_centos: ${{ steps.filter.outputs.lab_centos }}
@@ -70,8 +69,6 @@ jobs:
               - 'orchestrator/app/**'
               - 'orchestrator/Dockerfile'
               - 'orchestrator/requirements.txt'
-            content_sync:
-              - 'sidecars/content-sync/**'
             proxy:
               - 'proxy/**'
             lab_ubuntu:
@@ -172,7 +169,6 @@ jobs:
 
           NEED_FE=$(jq -r '.frontend' missing.json)
           NEED_ORCH=$(jq -r '.orchestrator' missing.json)
-          NEED_SYNC=$(jq -r '."content-sync"' missing.json)
           NEED_PROXY=$(jq -r '.proxy' missing.json)
           NEED_UBUNTU=$(jq -r '."labops-ubuntu"' missing.json)
           NEED_CENTOS=$(jq -r '."labops-centos"' missing.json)
@@ -205,22 +201,7 @@ jobs:
             echo "==> Skipping orchestrator: unchanged and registered in DynamoDB."
           fi
 
-          # 3. Content-Sync
-          if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.content_sync }}" = "true" ] || [ "${NEED_SYNC}" = "false" ]; then
-            echo "==> Building content-sync..."
-            docker buildx build --platform linux/amd64 \
-              --build-arg BUILD_BASE_IMAGE="${REG}/labops-golang:1.23-alpine" \
-              --build-arg RUNTIME_BASE_IMAGE="${REG}/labops-alpine:3.20" \
-              --build-arg DEFAULT_CDN_URL="${{ env.CDN_URL }}" \
-              -t "${REG}/labops-content-sync:beta" -t "${REG}/labops-content-sync:${BETA_TAG}" --push ./sidecars/content-sync
-            SYNC_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-content-sync:beta" --raw | sha256sum | cut -d' ' -f1)
-            python scripts/manage_image_registry.py record --category app --name content-sync \
-              --remote "${REG}/labops-content-sync:${BETA_TAG}" --digest "${SYNC_DIGEST}" --commit "${GITHUB_SHA}"
-          else
-            echo "==> Skipping content-sync: unchanged and registered in DynamoDB."
-          fi
-
-          # 4. Proxy
+          # 3. Proxy
           if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.proxy }}" = "true" ] || [ "${NEED_PROXY}" = "false" ]; then
             echo "==> Building proxy..."
             docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-nginx:1.27-alpine" \

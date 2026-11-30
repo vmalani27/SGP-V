@@ -99,18 +99,3 @@ services:
       - "3000"
     ports:
       - "3001:3000"
-
-  content-sync:
-    image: ${ECR_REGISTRY:-public.ecr.aws/i9t1l0m7}/labops-content-sync:${IMAGE_TAG:-dev}
-    pull_policy: missing
-    build:
-      context: ./sidecars/content-sync
-    container_name: labops-content-sync
-    restart: unless-stopped
-    environment:
-      - CONTENT_PUBLIC_BASE_URL=${CONTENT_PUBLIC_BASE_URL:-https://d3rqfqpemi0u1s.cloudfront.net}
-      - CONTENT_DIR=/content
-      - SYNC_INTERVAL=${CONTENT_SYNC_INTERVAL:-15m}
-      - SYNC_ON_START=true
-    volumes:
-      - ${LABOPS_CONTENT_DIR:-~/.labops/content}:/content:rw

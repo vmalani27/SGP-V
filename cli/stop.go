@@ -30,12 +30,16 @@ func RunStop() bool {
 		}
 	}
 
-	if !hasContainers && !IsAlreadyHealthy() {
+	daemonRunning, _ := isSyncDaemonRunning()
+
+	if !hasContainers && !daemonRunning && !IsAlreadyHealthy() {
 		Println("LabOps is not running.")
 		return true
 	}
 
 	Print("Stopping LabOps... ")
+
+	_, _ = stopSyncDaemon()
 
 	stackContainers := []string{"labops-proxy", "labops-frontend", "labops-orchestrator", "labops-git-server", "labops-content-sync"}
 

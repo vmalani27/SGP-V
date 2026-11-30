@@ -80,8 +80,8 @@ labops (single native Go binary / .msi / .exe / Linux package)
 
 **Goal:** Replace 4 of the 5 control-plane containers with a single native Go process managed by `cli/`.
 
-- [ ] **3.1 Merge `sidecars/content-sync` into `cli/`**
-  - Reuse `SyncCourseContent` ([`cli/content.go`](../../cli/content.go)) in a background ticker goroutine (`SYNC_INTERVAL`, default `15m`) started alongside the local server.
+- [x] **3.1 Merge `sidecars/content-sync` into `cli/`**
+  - Reuse `SyncCourseContent` ([`cli/content.go`](../../cli/content.go)) in a background ticker goroutine (`SYNC_INTERVAL`, default `15m`) started alongside the local daemon.
   - Retire the standalone `labops-content-sync` container image.
 - [ ] **3.2 Port `orchestrator/` HTTP Endpoints to Go**
   - Re-implement the endpoints from [`orchestrator/app/main.py`](../../orchestrator/app/main.py) and `orchestrator/app/api/`:

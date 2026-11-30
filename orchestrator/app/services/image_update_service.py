@@ -13,7 +13,8 @@ from app.services.docker_service import DockerService, get_docker_service
 
 logger = logging.getLogger(__name__)
 
-APP_IMAGE_KEYS = {"frontend", "orchestrator", "content-sync", "proxy", "git-server"}
+APP_IMAGE_KEYS = {"frontend", "orchestrator", "proxy", "git-server"}
+RETIRED_IMAGE_KEYS = {"content-sync"}
 
 IMAGE_DISPLAY_NAMES = {
     "frontend": "Frontend Service",
@@ -140,6 +141,8 @@ class ImageUpdateService:
 
             manifest_images = (manifest or {}).get("images") or {}
             for key in sorted(manifest_images.keys()):
+                if key in RETIRED_IMAGE_KEYS:
+                    continue
                 meta = manifest_images.get(key) or {}
                 remote = (meta.get("remote") or "").strip()
                 alias = (meta.get("alias") or "").strip()

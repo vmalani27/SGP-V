@@ -62,6 +62,10 @@ func registryBase() string {
 	return strings.TrimRight(defaultRegistry, "/")
 }
 
+func isRetiredImageKey(key string) bool {
+	return key == "content-sync"
+}
+
 func labOpsImages(channel string) []managedImage {
 	base := registryBase()
 	tag := channel
@@ -71,7 +75,6 @@ func labOpsImages(channel string) []managedImage {
 	return []managedImage{
 		{Key: "frontend", Name: "Frontend Service", Remote: base + "/labops-frontend:" + tag},
 		{Key: "orchestrator", Name: "Orchestrator Service", Remote: base + "/labops-orchestrator:" + tag},
-		{Key: "content-sync", Name: "Content-Sync Sidecar", Remote: base + "/labops-content-sync:" + tag},
 		{Key: "proxy", Name: "Proxy Image", Remote: base + "/labops-proxy:" + tag},
 		{Key: "git-server", Name: "Git Server Image", Remote: base + "/labops-git-server:latest"},
 		{Key: "labops-ubuntu", Name: "Base Ubuntu Lab Image", Remote: base + "/labops-ubuntu:" + tag, Tags: []string{"labops-ubuntu:latest"}},
@@ -90,6 +93,9 @@ func managedImagesFromManifest(manifest *ReleaseManifest) []managedImage {
 
 	keys := make([]string, 0, len(manifest.Images))
 	for k := range manifest.Images {
+		if isRetiredImageKey(k) {
+			continue
+		}
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
