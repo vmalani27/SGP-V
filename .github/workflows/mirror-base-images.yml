@@ -113,6 +113,7 @@ jobs:
           echo "dest=${DEST}" >> $GITHUB_OUTPUT
 
       - name: Retag and Push Image to ECR Public
+        id: push
         if: steps.check.outputs.should_push == 'true'
         run: |
           SOURCE="${{ matrix.image.source }}"
@@ -121,6 +122,17 @@ jobs:
           docker tag "${SOURCE}" "${DEST}"
           echo "==> Pushing to ECR Public: ${DEST}"
           docker push "${DEST}"
+
+          ECR_DIGEST=$(docker inspect --format='{{range .RepoDigests}}{{println .}}{{end}}' "${DEST}" | grep "^${ECR_PUBLIC_REGISTRY}/" | head -n1 | cut -d'@' -f2 || true)
+          if [ -z "${ECR_DIGEST}" ] && docker buildx imagetools inspect "${DEST}" --raw > pushed-manifest.json 2>/dev/null && [ -s pushed-manifest.json ]; then
+            ECR_DIGEST="sha256:$(sha256sum pushed-manifest.json | cut -d' ' -f1)"
+            rm -f pushed-manifest.json
+          fi
+          if [ -z "${ECR_DIGEST}" ]; then
+            ECR_DIGEST="${{ steps.check.outputs.digest }}"
+          fi
+          echo "Recorded ECR Digest: ${ECR_DIGEST}"
+          echo "ecr_digest=${ECR_DIGEST}" >> $GITHUB_OUTPUT
 
       - name: Run Trivy Vulnerability Scanner (SARIF)
         if: steps.check.outputs.should_push == 'true'
@@ -154,7 +166,8 @@ jobs:
             --category base \
             --name "${{ matrix.image.repo }}" \
             --remote "${{ steps.check.outputs.dest }}" \
-            --digest "${{ steps.check.outputs.digest }}" \
+            --digest "${{ steps.push.outputs.ecr_digest }}" \
+            --source-digest "${{ steps.check.outputs.digest }}" \
             --commit "${GITHUB_SHA}"
 
   # ── 2. SINGLE ON-DEMAND MIRROR JOB ─────────────────────────────────
@@ -220,6 +233,7 @@ jobs:
           echo "dest=${DEST}" >> $GITHUB_OUTPUT
 
       - name: Retag and Push Single Image to Dedicated Repo
+        id: push
         if: steps.check.outputs.should_push == 'true'
         run: |
           SOURCE="${{ github.event.inputs.specific_image }}"
@@ -228,6 +242,17 @@ jobs:
           docker tag "${SOURCE}" "${DEST}"
           echo "==> Pushing to ECR Public: ${DEST}"
           docker push "${DEST}"
+
+          ECR_DIGEST=$(docker inspect --format='{{range .RepoDigests}}{{println .}}{{end}}' "${DEST}" | grep "^${ECR_PUBLIC_REGISTRY}/" | head -n1 | cut -d'@' -f2 || true)
+          if [ -z "${ECR_DIGEST}" ] && docker buildx imagetools inspect "${DEST}" --raw > pushed-manifest.json 2>/dev/null && [ -s pushed-manifest.json ]; then
+            ECR_DIGEST="sha256:$(sha256sum pushed-manifest.json | cut -d' ' -f1)"
+            rm -f pushed-manifest.json
+          fi
+          if [ -z "${ECR_DIGEST}" ]; then
+            ECR_DIGEST="${{ steps.check.outputs.digest }}"
+          fi
+          echo "Recorded ECR Digest: ${ECR_DIGEST}"
+          echo "ecr_digest=${ECR_DIGEST}" >> $GITHUB_OUTPUT
 
       - name: Run Trivy Vulnerability Scanner (SARIF)
         if: steps.check.outputs.should_push == 'true'
@@ -261,5 +286,6 @@ jobs:
             --category base \
             --name "${{ github.event.inputs.target_repo }}" \
             --remote "${{ steps.check.outputs.dest }}" \
-            --digest "${{ steps.check.outputs.digest }}" \
+            --digest "${{ steps.push.outputs.ecr_digest }}" \
+            --source-digest "${{ steps.check.outputs.digest }}" \
             --commit "${GITHUB_SHA}"

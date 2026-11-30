@@ -269,7 +269,13 @@ jobs:
           fi
 
           echo "Exporting images.json from DynamoDB..."
-          python scripts/manage_image_registry.py export-manifest --output images.json
+          GIT_SERVER_FLAG=""
+          if docker buildx imagetools inspect "${REG}/labops-git-server:latest" --raw > git-server-manifest.json 2>/dev/null && [ -s git-server-manifest.json ]; then
+            GIT_SERVER_DIGEST=$(sha256sum git-server-manifest.json | cut -d' ' -f1)
+            GIT_SERVER_FLAG="--git-server-digest sha256:${GIT_SERVER_DIGEST}"
+            rm -f git-server-manifest.json
+          fi
+          python scripts/manage_image_registry.py export-manifest --output images.json ${GIT_SERVER_FLAG}
           cat images.json
 
       - name: Upload Images Metadata Map

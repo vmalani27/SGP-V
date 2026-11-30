@@ -144,8 +144,8 @@ func PullImageWithDigest(wslDistro string, remote string, expectedDigest string,
 		}
 	}
 
-	if runDockerPullWithRetry(wslDistro, pullTarget, silent, logf, out, errOut) {
-		if pullTarget != remote {
+	if pullTarget != remote {
+		if ExecPullStream(wslDistro, pullTarget, silent, out, errOut) == nil {
 			tagSrc := pullTarget
 			if imgID, _, idErr := RunCmd(wslDistro, "image", "inspect", "--format", "{{.Id}}", pullTarget); idErr == nil && strings.TrimSpace(imgID) != "" {
 				tagSrc = strings.TrimSpace(imgID)
@@ -156,17 +156,14 @@ func PullImageWithDigest(wslDistro string, remote string, expectedDigest string,
 				}
 				return false
 			}
+			return true
 		}
-		return true
-	}
-
-	if pullTarget != remote {
 		if !silent && logf != nil {
 			logf("  Warning: digest pull failed for %s, falling back to %s...\n", pullTarget, remote)
 		}
-		return runDockerPullWithRetry(wslDistro, remote, silent, logf, out, errOut)
 	}
-	return false
+
+	return runDockerPullWithRetry(wslDistro, remote, silent, logf, out, errOut)
 }
 
 // SyncImageTags ensures alias tags point to the exact same image ID as sourceImage.
