@@ -96,15 +96,17 @@ export default function RoadmapView({
   const [catalog, setCatalog] = useState<CourseCatalogEntry[]>(initialCatalog || []);
   const [isModuleView, setIsModuleView] = useState(false);
 
-  // Fetch catalog client-side if not initially available
+  // Fetch catalog client-side if not initially available, and sync when initialCatalog updates
   useEffect(() => {
-    if (!initialCatalog || initialCatalog.length === 0) {
-      api.courses.list()
-        .then((data) => {
-          if (Array.isArray(data)) setCatalog(data as unknown as CourseCatalogEntry[]);
-        })
-        .catch(() => {});
+    if (initialCatalog && initialCatalog.length > 0) {
+      setCatalog(initialCatalog);
+      return;
     }
+    api.courses.list()
+      .then((data) => {
+        if (Array.isArray(data)) setCatalog(data as unknown as CourseCatalogEntry[]);
+      })
+      .catch(() => {});
   }, [initialCatalog]);
 
   // Infinite upward loop: 0 = Course, 1 = Module, 2 = Course (seamless reset snap)
@@ -146,35 +148,76 @@ export default function RoadmapView({
     };
   }, []);
 
+  // Merge static roadmap skeleton with live catalog metadata & any newly added courses
+  const mergedNodes = useMemo(() => {
+    const byId = new Map<string, CourseCatalogEntry>();
+    for (const c of catalog) {
+      byId.set(c.id, c);
+    }
+
+    const seen = new Set<string>();
+    const combined: RoadmapNode[] = nodes.map((n) => {
+      const courseId = n.slug || n.id;
+      seen.add(courseId);
+      seen.add(n.id);
+      const live = byId.get(courseId) || byId.get(n.id);
+      if (!live) return n;
+      return {
+        ...n,
+        title: live.title || n.title,
+        stage: live.stage || n.stage,
+        status: n.status === 'unreleased' ? 'available' : n.status,
+        progress: {
+          completed: n.progress?.completed ?? 0,
+          total: typeof live.totalLabs === 'number' && live.totalLabs > 0 ? live.totalLabs : n.progress?.total ?? 0,
+        },
+      };
+    });
+
+    for (const c of catalog) {
+      if (seen.has(c.id)) continue;
+      combined.push({
+        id: c.id,
+        slug: c.id,
+        title: c.title || c.id,
+        stage: c.stage || 'Foundations',
+        status: 'available',
+        progress: { completed: 0, total: c.totalLabs ?? 0 },
+      });
+    }
+
+    return combined;
+  }, [nodes, catalog]);
+
   // Structure nodes into 3 phase columns
   const phaseColumns = useMemo(() => {
+    const isRuntimes = (s: string) =>
+      s.toUpperCase().includes('RUNTIMES') ||
+      s.toUpperCase().includes('CONTAINER') ||
+      s.startsWith('02');
+    const isOrchestration = (s: string) =>
+      s.toUpperCase().includes('ORCHESTRATION') || s.startsWith('03');
+
     return [
       {
         id: 1,
         title: 'Foundations',
-        nodes: nodes.filter(
-          (n) => n.stage.toUpperCase().includes('FOUNDATIONS') || n.stage.startsWith('01')
+        nodes: mergedNodes.filter(
+          (n) => !isRuntimes(n.stage) && !isOrchestration(n.stage)
         ),
       },
       {
         id: 2,
         title: 'Runtimes & Networks',
-        nodes: nodes.filter(
-          (n) =>
-            n.stage.toUpperCase().includes('RUNTIMES') ||
-            n.stage.toUpperCase().includes('CONTAINER') ||
-            n.stage.startsWith('02')
-        ),
+        nodes: mergedNodes.filter((n) => isRuntimes(n.stage)),
       },
       {
         id: 3,
         title: 'Orchestration',
-        nodes: nodes.filter(
-          (n) => n.stage.toUpperCase().includes('ORCHESTRATION') || n.stage.startsWith('03')
-        ),
+        nodes: mergedNodes.filter((n) => isOrchestration(n.stage)),
       },
     ];
-  }, [nodes]);
+  }, [mergedNodes]);
 
   return (
     <div className="min-h-screen bg-[#090a0f] font-sans text-slate-100 select-none">
@@ -218,8 +261,11 @@ export default function RoadmapView({
                     }
                   }
 
-                  const totalLabs = node.progress?.total ?? 0;
-                  const isUnreleased = node.status === 'unreleased';
+                  const totalLabs =
+                    typeof courseData?.totalLabs === 'number' && courseData.totalLabs > 0
+                      ? courseData.totalLabs
+                      : node.progress?.total ?? 0;
+                  const isUnreleased = node.status === 'unreleased' && !courseData;
 
                   // Dynamic state per module vs course
                   const isModuleActive = Boolean(ongoingModule) && tickerStep === 1;

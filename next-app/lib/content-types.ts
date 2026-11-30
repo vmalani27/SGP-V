@@ -53,6 +53,8 @@ export interface CourseCatalogEntry {
   id: string;
   title: string;
   description: string;
+  level?: string;
+  stage?: string;
   totalChapters?: number;
   totalLabs?: number;
   modules?: unknown[];

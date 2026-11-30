@@ -2,6 +2,7 @@ id: linux-fundamentals
 title: Linux Fundamentals
 description: Filesystem navigation, permissions, processes, systemd, CentOS packages, and networking.
 level: beginner
+stage: Foundations
 prerequisites:
   - Basic computer literacy (files, folders, and typing commands)
   - No prior Linux or DevOps experience required

@@ -33,6 +33,7 @@ const ICON_REGISTRY: Record<string, JSX.Element> = {
   "docker-mastery": <DockerIcon className="w-4 h-4" />,
   "docker-compose": <Layers className="w-4 h-4" />,
   "git-fundamentals": <GitIcon className="w-4 h-4" />,
+  "linux-fundamentals": <LinuxIcon className="w-4 h-4" />,
   "linux-basics": <LinuxIcon className="w-4 h-4" />,
   "kubernetes-fundamentals": <KubernetesIcon className="w-4 h-4" />,
   "helm-charts": <Shield className="w-4 h-4" />,
@@ -55,6 +56,7 @@ export function getCourseBadgeShell(courseId: string): string {
       return 'w-8 h-8 rounded-lg bg-[#326CE5]/10 border border-[#326CE5]/20 flex items-center justify-center shrink-0 text-[#326CE5]';
     case 'helm-charts':
       return 'w-8 h-8 rounded-lg bg-[#277A9F]/10 border border-[#277A9F]/20 flex items-center justify-center shrink-0 text-[#277A9F]';
+    case 'linux-fundamentals':
     case 'linux-basics':
     default:
       return 'w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700/60 flex items-center justify-center shrink-0 text-[#E5E7EB]';
@@ -72,6 +74,7 @@ export function getCourseHeaderBadgeShell(courseId: string): string {
       return 'w-9 h-9 rounded-xl bg-[#326CE5]/10 border border-[#326CE5]/20 flex items-center justify-center shrink-0 text-[#326CE5] mr-3';
     case 'helm-charts':
       return 'w-9 h-9 rounded-xl bg-[#277A9F]/10 border border-[#277A9F]/20 flex items-center justify-center shrink-0 text-[#277A9F] mr-3';
+    case 'linux-fundamentals':
     case 'linux-basics':
     default:
       return 'w-9 h-9 rounded-xl bg-zinc-800 border border-zinc-700/60 flex items-center justify-center shrink-0 text-[#E5E7EB] mr-3';
