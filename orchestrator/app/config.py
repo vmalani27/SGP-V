@@ -31,3 +31,10 @@ CONTAINER_RUNTIME_MODE = os.getenv("CONTAINER_RUNTIME_MODE", "sysbox").lower()
 ECR_PUBLIC_REGISTRY = os.getenv("ECR_PUBLIC_REGISTRY", "public.ecr.aws/i9t1l0m7")
 IMAGE_TAG = os.getenv("IMAGE_TAG", "dev")
 
+CDN_URL = os.getenv(
+    "CDN_URL",
+    os.getenv("CONTENT_PUBLIC_BASE_URL", "https://d3rqfqpemi0u1s.cloudfront.net"),
+).rstrip("/")
+LABOPS_CHANNEL = os.getenv("LABOPS_CHANNEL", IMAGE_TAG)
+IMAGE_CHECK_INTERVAL_SECONDS = int(os.getenv("IMAGE_CHECK_INTERVAL_SECONDS", "900"))
+

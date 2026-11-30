@@ -64,6 +64,9 @@ services:
       CONTAINER_RUNTIME_MODE: privileged
       WATCHFILES_FORCE_POLLING: 'true'
       ORCHESTRATOR_SECRET: ${ORCHESTRATOR_SECRET:-local-dev-super-secret}
+      CDN_URL: ${CONTENT_PUBLIC_BASE_URL:-https://d3rqfqpemi0u1s.cloudfront.net}
+      LABOPS_CHANNEL: ${LABOPS_CHANNEL:-dev}
+      IMAGE_TAG: ${IMAGE_TAG:-dev}
     restart: unless-stopped
 
   git-server:

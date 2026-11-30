@@ -771,6 +771,9 @@ func StartNativeStack(wslDistro string) bool {
 		"-e", "DEMO_TIMEOUT_MINUTES=30",
 		"-e", "CONTAINER_RUNTIME_MODE=" + runtimeMode,
 		"-e", "ORCHESTRATOR_SECRET=local-dev-super-secret",
+		"-e", "CDN_URL=" + cdnURL,
+		"-e", "LABOPS_CHANNEL=" + chanName,
+		"-e", "IMAGE_TAG=" + chanName,
 		orchImage,
 	}
 	if _, stderr, err := RunDockerCmd(wslDistro, orchCmd...); err != nil {

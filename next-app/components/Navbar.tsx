@@ -2,41 +2,57 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Terminal as TerminalIcon, Bell, RefreshCw } from 'lucide-react';
+import { Terminal as TerminalIcon, Bell, RefreshCw, Package, Copy, Check } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useContentUpdate } from '@/lib/content-update-context';
+import { useAppUpdate } from '@/lib/app-update-context';
 
 export default function Navbar() {
   const router = useRouter();
   const pathname = usePathname();
   const { hasUpdate, refresh } = useContentUpdate();
+  const {
+    status: appStatus,
+    hasUpdate: hasAppUpdate,
+    checking: checkingApp,
+    pullingLabs,
+    checkNow: checkAppNow,
+    pullLabs,
+  } = useAppUpdate();
   const isHomeScreen = pathname === '/' || pathname === '/dashboard';
   const [activeLab, setActiveLab] = useState<any>(null);
   const [isHoveringLab, setIsHoveringLab] = useState(false);
   const [isChapterTerminalOpen, setIsChapterTerminalOpen] = useState(true);
   const [isUpdatePopoverOpen, setIsUpdatePopoverOpen] = useState(false);
+  const [isAppPopoverOpen, setIsAppPopoverOpen] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState(false);
   const updatePopoverRef = useRef<HTMLDivElement>(null);
+  const appPopoverRef = useRef<HTMLDivElement>(null);
 
   const isChapterView = pathname?.includes('/chapters/') ?? false;
 
-  // Close update popover on route change
+  // Close update popovers on route change
   useEffect(() => {
     setIsUpdatePopoverOpen(false);
+    setIsAppPopoverOpen(false);
   }, [pathname]);
 
-  // Handle click outside update popover
+  // Handle click outside update popovers
   useEffect(() => {
-    if (!isUpdatePopoverOpen) return;
+    if (!isUpdatePopoverOpen && !isAppPopoverOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (updatePopoverRef.current && !updatePopoverRef.current.contains(e.target as Node)) {
         setIsUpdatePopoverOpen(false);
+      }
+      if (appPopoverRef.current && !appPopoverRef.current.contains(e.target as Node)) {
+        setIsAppPopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [isUpdatePopoverOpen]);
+  }, [isUpdatePopoverOpen, isAppPopoverOpen]);
 
   // Listen to terminal status updates from chapter reader
   useEffect(() => {
@@ -178,6 +194,96 @@ export default function Navbar() {
                 <button onClick={handleDiscard} className="w-full rounded bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-400 transition hover:bg-red-500/20 border border-red-500/20 cursor-pointer">
                   Discard Session
                 </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Application / Container Image Update Icon (Amber — distinct from sky-blue Content Update) */}
+        {hasAppUpdate && !isHomeScreen && appStatus && (
+          <div className="relative" ref={appPopoverRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setIsUpdatePopoverOpen(false);
+                setIsAppPopoverOpen((prev) => !prev);
+              }}
+              className={`relative flex items-center justify-center h-7 w-7 rounded-md border transition-colors cursor-pointer ${
+                isAppPopoverOpen
+                  ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                  : 'border-white/[0.08] bg-[#161a24]/80 hover:bg-[#1f2533] text-slate-300 hover:text-white'
+              }`}
+              title="Application image update available"
+              aria-label="Application image update available"
+            >
+              <Package className="h-3.5 w-3.5 text-amber-400" />
+              <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
+              </span>
+            </button>
+
+            {isAppPopoverOpen && (
+              <div className="absolute right-0 top-full mt-2 w-80 rounded-lg border border-amber-500/25 bg-[#14120e] shadow-2xl p-3.5 z-50 animate-in fade-in zoom-in-95">
+                <div className="flex items-start gap-2.5">
+                  <div className="h-7 w-7 rounded-md bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0 mt-0.5">
+                    <Package className="h-3.5 w-3.5 text-amber-400" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-semibold text-white">Application Update</h4>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                        {appStatus.release_version || 'App'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+                      New container image(s) found upstream. Run in terminal to update:
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-2.5 flex items-center justify-between gap-2 rounded border border-white/[0.08] bg-black/40 px-2 py-1 font-mono text-[10px] text-amber-200">
+                  <span className="truncate">{appStatus.update_command}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(appStatus.update_command);
+                        setCopiedCmd(true);
+                        setTimeout(() => setCopiedCmd(false), 2000);
+                      } catch {}
+                    }}
+                    className="flex items-center gap-1 text-zinc-300 hover:text-white shrink-0 cursor-pointer"
+                  >
+                    {copiedCmd ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                  </button>
+                </div>
+                <div className="mt-3 pt-2.5 border-t border-white/[0.06] flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsAppPopoverOpen(false)}
+                    className="rounded px-2.5 py-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                  <button
+                    type="button"
+                    onClick={checkAppNow}
+                    disabled={checkingApp || pullingLabs}
+                    className="rounded border border-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/[0.05] disabled:opacity-50 cursor-pointer"
+                  >
+                    {checkingApp ? 'Checking...' : 'Re-check'}
+                  </button>
+                  {appStatus.has_lab_updates && !appStatus.requires_app_restart && (
+                    <button
+                      type="button"
+                      onClick={pullLabs}
+                      disabled={pullingLabs || checkingApp}
+                      className="rounded bg-amber-500 px-3 py-1 text-[11px] font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                    >
+                      {pullingLabs ? 'Pulling...' : 'Update Labs'}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { AuthProvider } from '@/lib/auth-context';
 import { ContentUpdateProvider } from '@/lib/content-update-context';
+import { AppUpdateProvider } from '@/lib/app-update-context';
 import ContentUpdateNotifier from '@/components/ContentUpdateNotifier';
+import AppUpdateNotifier from '@/components/AppUpdateNotifier';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -24,8 +26,13 @@ export default function RootLayout({
       <body className="bg-bg text-text antialiased">
         <AuthProvider>
           <ContentUpdateProvider>
-            {children}
-            <ContentUpdateNotifier />
+            <AppUpdateProvider>
+              {children}
+              <div className="pointer-events-none fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2.5">
+                <AppUpdateNotifier />
+                <ContentUpdateNotifier />
+              </div>
+            </AppUpdateProvider>
           </ContentUpdateProvider>
         </AuthProvider>
       </body>

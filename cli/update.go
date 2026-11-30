@@ -73,6 +73,7 @@ func labOpsImages(channel string) []managedImage {
 		{Name: "Proxy Image", Remote: base + "/labops-proxy:" + tag},
 		{Name: "Git Server Image", Remote: base + "/labops-git-server:latest"},
 		{Name: "Base Ubuntu Lab Image", Remote: base + "/labops-ubuntu:" + tag, Tags: []string{"labops-ubuntu:latest"}},
+		{Name: "CentOS Stream 9 Lab", Remote: base + "/labops-centos:" + tag, Tags: []string{"labops-centos:latest"}},
 		{Name: "Docker Lab (DinD)", Remote: base + "/labops-docker:" + tag, Tags: []string{"labops-docker:latest"}},
 		{Name: "Docker Fundamentals Lab", Remote: base + "/labops-docker-fundamentals:" + tag, Tags: []string{"labops-docker-fundamentals:latest"}},
 		{Name: "Docker Build Lab", Remote: base + "/labops-docker-build:" + tag, Tags: []string{"labops-docker-build:latest"}},
@@ -126,6 +127,8 @@ func imageDisplayName(key string) string {
 		return "Git Server Image"
 	case "labops-ubuntu":
 		return "Base Ubuntu Lab Image"
+	case "labops-centos":
+		return "CentOS Stream 9 Lab"
 	case "labops-docker":
 		return "Docker Lab (DinD)"
 	case "labops-docker-fundamentals":

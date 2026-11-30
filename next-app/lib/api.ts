@@ -311,6 +311,53 @@ export const api = {
       ),
     getVersion: () => localFetch<{ version: string }>('/api/local-content/version'),
   },
+  system: {
+    imageStatus: async () => {
+      try {
+        return await orchestratorFetch<{
+          has_update: boolean;
+          requires_app_restart: boolean;
+          has_lab_updates: boolean;
+          channel: string;
+          release_version?: string | null;
+          published_at?: string | null;
+          checked_at?: string;
+          outdated_count: number;
+          missing_count: number;
+          dangling_count: number;
+          update_command: string;
+          error?: string | null;
+          images: {
+            key: string;
+            name: string;
+            category: 'app' | 'lab';
+            remote: string;
+            alias?: string | null;
+            status: 'up_to_date' | 'outdated' | 'missing' | 'local_build';
+            update_available: boolean;
+            upstream_digest?: string | null;
+            local_digests: string[];
+            size_bytes: number;
+          }[];
+        }>('/health/images');
+      } catch {
+        return null;
+      }
+    },
+    checkImageUpdates: async () => {
+      return orchestratorFetch<NonNullable<Awaited<ReturnType<typeof api.system.imageStatus>>>>(
+        '/health/images/check',
+        { method: 'POST' },
+      );
+    },
+    pullLabImages: async () => {
+      return orchestratorFetch<{
+        pulled: string[];
+        failed: { key: string; error: string }[];
+        status: NonNullable<Awaited<ReturnType<typeof api.system.imageStatus>>>;
+      }>('/health/images/pull-labs', { method: 'POST' });
+    },
+  },
   labs: {
     list: async () => {
       try {
