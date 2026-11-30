@@ -26,8 +26,6 @@ func Status() bool {
 		Key   string
 		Label string
 	}{
-		{Name: "labops-proxy", Key: "Web UI (Proxy)", Label: "http://localhost:3000"},
-		{Name: "labops-frontend", Key: "Frontend", Label: ""},
 		{Name: "labops-git-server", Key: "Git Server", Label: "http://localhost:3001"},
 	}
 
@@ -52,9 +50,9 @@ func Status() bool {
 
 	if daemonRunning, daemonPID := daemon.IsRunning(); daemonRunning {
 		anyRunning = true
-		cliio.Printf("  [OK]   %-22s running (pid %d)\n", "Content Sync", daemonPID)
+		cliio.Printf("  [OK]   %-22s http://localhost:3000 (pid %d)\n", "Core Server & UI", daemonPID)
 	} else {
-		cliio.Printf("  [STOP] %-22s Stopped\n", "Content Sync")
+		cliio.Printf("  [STOP] %-22s Stopped\n", "Core Server & UI")
 	}
 
 	cliio.Println("--------------------------------------------------")

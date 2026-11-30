@@ -41,7 +41,7 @@ func Stop() bool {
 
 	_, _ = daemon.Stop()
 
-	stackContainers := []string{"labops-proxy", "labops-frontend", "labops-git-server", "labops-content-sync"}
+	stackContainers := []string{"labops-proxy", "labops-frontend", "labops-orchestrator", "labops-git-server", "labops-content-sync"}
 
 	stopTarget := func(targetDistro string) {
 		if out, _, err := dockerx.RunCmd(targetDistro, "ps", "-a", "-q", "--filter", "name=labops-"); err == nil && len(out) > 0 {

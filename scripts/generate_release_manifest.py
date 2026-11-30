@@ -51,14 +51,6 @@ def generate_release_manifest(
         # Default image structure if no images.json provided
         registry_base = os.getenv("ECR_PUBLIC_REGISTRY", "")
         images_meta = {
-            "frontend": {
-                "remote": f"{registry_base}/labops-frontend:{tag}",
-                "digest": "",
-            },
-            "proxy": {
-                "remote": f"{registry_base}/labops-proxy:{tag}",
-                "digest": "",
-            },
             "git-server": {
                 "remote": f"{registry_base}/labops-git-server:latest",
                 "digest": "",

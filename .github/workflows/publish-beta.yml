@@ -39,8 +39,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       workflow: ${{ steps.filter.outputs.workflow }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      proxy: ${{ steps.filter.outputs.proxy }}
       lab_ubuntu: ${{ steps.filter.outputs.lab_ubuntu }}
       lab_centos: ${{ steps.filter.outputs.lab_centos }}
       lab_docker: ${{ steps.filter.outputs.lab_docker }}
@@ -57,15 +55,11 @@ jobs:
         id: filter
         uses: dorny/paths-filter@v3
         with:
-          base: ${{ github.ref_name }}
+          base: ${{ github.event_name == 'workflow_dispatch' && 'master' || '' }}
           filters: |
             workflow:
               - '.github/workflows/publish-beta.yml'
               - 'scripts/manage_image_registry.py'
-            frontend:
-              - 'next-app/**'
-            proxy:
-              - 'proxy/**'
             lab_ubuntu:
               - 'orchestrator/lab-images/Dockerfile.ubuntu'
             lab_centos:
@@ -162,8 +156,6 @@ jobs:
           python scripts/manage_image_registry.py check-missing > missing.json
           cat missing.json
 
-          NEED_FE=$(jq -r '.frontend' missing.json)
-          NEED_PROXY=$(jq -r '.proxy' missing.json)
           NEED_UBUNTU=$(jq -r '."labops-ubuntu"' missing.json)
           NEED_CENTOS=$(jq -r '."labops-centos"' missing.json)
           NEED_DOCKER=$(jq -r '."labops-docker"' missing.json)
@@ -171,31 +163,7 @@ jobs:
           NEED_BUILD=$(jq -r '."labops-docker-build"' missing.json)
           NEED_GIT=$(jq -r '."labops-git-fundamentals"' missing.json)
 
-          # 1. Frontend
-          if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.frontend }}" = "true" ] || [ "${NEED_FE}" = "false" ]; then
-            echo "==> Building frontend..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-node:20-alpine" \
-              -t "${REG}/labops-frontend:beta" -t "${REG}/labops-frontend:${BETA_TAG}" --push ./next-app
-            FE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-frontend:beta" --raw | sha256sum | cut -d' ' -f1)
-            python scripts/manage_image_registry.py record --category app --name frontend \
-              --remote "${REG}/labops-frontend:${BETA_TAG}" --digest "${FE_DIGEST}" --commit "${GITHUB_SHA}"
-          else
-            echo "==> Skipping frontend: unchanged and registered in DynamoDB."
-          fi
-
-          # 2. Proxy
-          if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.proxy }}" = "true" ] || [ "${NEED_PROXY}" = "false" ]; then
-            echo "==> Building proxy..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-nginx:1.27-alpine" \
-              -t "${REG}/labops-proxy:beta" -t "${REG}/labops-proxy:${BETA_TAG}" --push ./proxy
-            PROXY_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-proxy:beta" --raw | sha256sum | cut -d' ' -f1)
-            python scripts/manage_image_registry.py record --category app --name proxy \
-              --remote "${REG}/labops-proxy:${BETA_TAG}" --digest "${PROXY_DIGEST}" --commit "${GITHUB_SHA}"
-          else
-            echo "==> Skipping proxy: unchanged and registered in DynamoDB."
-          fi
-
-          # 5. Base Labs & Preloaded Labs
+          # Base Labs & Preloaded Labs
           if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_UBUNTU}" = "false" ]; then
             echo "==> Building labops-ubuntu..."
             docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:22.04" \
@@ -373,11 +341,39 @@ jobs:
               --paths "/releases/*" "/latest.json" "/catalog.json" "/" "/index.html" "/assets/*" "/beta/*" "/install.sh"
           fi
 
-  # ── 4. CROSS-COMPILE LABOPS CLI (BETA) ────────────────────────────
+  # ── 4. BUILD EMBEDDED STATIC UI ───────────────────────────────────
+  build-ui:
+    name: Build Static UI (next-app/out)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: next-app/package-lock.json
+
+      - name: Build Next.js Static Export
+        working-directory: ./next-app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Upload Static UI Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-ui-dist
+          path: ./next-app/out/
+          retention-days: 1
+
+  # ── 5. CROSS-COMPILE LABOPS CLI (BETA) ────────────────────────────
   build-beta-cli:
     name: Build LabOps CLI (Beta)
     runs-on: ubuntu-latest
-    needs: publish-release
+    needs: [publish-release, build-ui]
     environment: beta
     env:
       ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
@@ -397,11 +393,24 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Download Embedded Static UI
+        uses: actions/download-artifact@v4
+        with:
+          name: beta-ui-dist
+          path: ./core/internal/ui/dist
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: '1.22'
           check-latest: true
+
+      - name: Test & Vet Core (Linux runner)
+        if: matrix.os == 'linux'
+        working-directory: ./core
+        run: |
+          go test -count=1 ./...
+          go vet ./...
 
       - name: Compile Binary
         working-directory: ./core

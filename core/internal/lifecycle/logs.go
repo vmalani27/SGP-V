@@ -17,7 +17,7 @@ func Logs() bool {
 		}
 	}
 
-	containers := []string{"labops-proxy", "labops-frontend", "labops-git-server"}
+	containers := []string{"labops-git-server"}
 	foundLogs := false
 
 	cliio.Println("LabOps Service Logs (last 40 lines per service)")
@@ -25,7 +25,7 @@ func Logs() bool {
 
 	if daemonLogs := daemon.ReadLogs(40); daemonLogs != "" {
 		foundLogs = true
-		cliio.Println("\n--- Daemon: content-sync ---")
+		cliio.Println("\n--- Daemon: labops-core ---")
 		cliio.Println(daemonLogs)
 	}
 

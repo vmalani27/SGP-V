@@ -18,6 +18,26 @@ if /I "%ARG%"=="clean" (
     goto :end
 )
 
+if exist "..\next-app\package.json" (
+    where npm.cmd >nul 2>&1
+    if not errorlevel 1 (
+        echo Building static UI ^(next-app\out^)...
+        pushd "..\next-app"
+        if not exist "node_modules" call npm.cmd ci
+        call npm.cmd run build
+        if errorlevel 1 (
+            popd
+            exit /b 1
+        )
+        popd
+    )
+    if exist "..\next-app\out" (
+        rmdir /s /q "internal\ui\dist" 2>nul
+        mkdir "internal\ui\dist"
+        xcopy /e /i /y /q "..\next-app\out\*" "internal\ui\dist\" >nul
+    )
+)
+
 if /I "%ARG%"=="all" (
     set "ALL_ENV=%~2"
     if "!ALL_ENV!"=="" set "ALL_ENV=dev"

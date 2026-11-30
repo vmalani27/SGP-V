@@ -13,18 +13,20 @@ if "%ECR_REGISTRY%"=="" (
     set "REGISTRY=%ECR_REGISTRY%"
 )
 
-echo [1/8] Pulling Frontend Service (%REGISTRY%/labops-frontend:%TAG%)...
-docker pull %REGISTRY%/labops-frontend:%TAG%
+echo [1/7] Pulling Git Server Image (%REGISTRY%/labops-git-server:latest)...
+docker pull %REGISTRY%/labops-git-server:latest
 
 echo.
-echo [2/7] Pulling Content-Sync Service (%REGISTRY%/labops-content-sync:%TAG%)...
-docker pull %REGISTRY%/labops-content-sync:%TAG%
-
-echo.
-echo [3/7] Pulling Base Ubuntu Lab Image (%REGISTRY%/labops-ubuntu:%TAG%)...
+echo [2/7] Pulling Base Ubuntu Lab Image (%REGISTRY%/labops-ubuntu:%TAG%)...
 docker pull %REGISTRY%/labops-ubuntu:%TAG%
 docker tag %REGISTRY%/labops-ubuntu:%TAG% labops-ubuntu:latest
 docker tag %REGISTRY%/labops-ubuntu:%TAG% sgp-lab-ubuntu:latest
+
+echo.
+echo [3/7] Pulling Base CentOS Lab Image (%REGISTRY%/labops-centos:%TAG%)...
+docker pull %REGISTRY%/labops-centos:%TAG%
+docker tag %REGISTRY%/labops-centos:%TAG% labops-centos:latest
+docker tag %REGISTRY%/labops-centos:%TAG% sgp-lab-centos:latest
 
 echo.
 echo [4/7] Pulling Docker-in-Docker Lab Image (%REGISTRY%/labops-docker:%TAG%)...

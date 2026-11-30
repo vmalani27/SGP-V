@@ -587,6 +587,30 @@ func TestGitProxyStripsPrefix(t *testing.T) {
 	}
 }
 
+func TestUIHandlerMount(t *testing.T) {
+	uiStub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ui:" + r.URL.Path))
+	})
+	srv := New(Options{
+		ContentStore: content.NewStore(t.TempDir()),
+		UserStore:    userstate.NewStore(t.TempDir()),
+		UIHandler:    uiStub,
+	})
+	h := srv.Handler()
+
+	rec := doRequest(t, h, http.MethodGet, "/dashboard", nil, nil)
+	if rec.Code != http.StatusOK || rec.Body.String() != "ui:/dashboard" {
+		t.Fatalf("GET /dashboard = %d %q, want 200 ui:/dashboard", rec.Code, rec.Body.String())
+	}
+
+	// Specific /api routes still take precedence over UI fallback
+	rec = doRequest(t, h, http.MethodGet, "/api/local-content/version", nil, nil)
+	if rec.Code != http.StatusOK || rec.Body.String() == "ui:/api/local-content/version" {
+		t.Fatalf("GET /api/local-content/version fell through to UI: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
 // pipeListener is a net.Listener backed by net.Pipe, with no real TCP socket.
 type pipeListener struct {
 	ch     chan net.Conn

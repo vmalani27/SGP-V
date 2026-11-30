@@ -18,6 +18,7 @@ import (
 	"labops/internal/orchestrator"
 	"labops/internal/platform"
 	"labops/internal/server"
+	"labops/internal/ui"
 	"labops/internal/userstate"
 )
 
@@ -205,8 +206,9 @@ func Run(cfg config.Config) bool {
 		OrchestratorURL:    cfg.OrchestratorURL,
 		GitURL:             cfg.GitURL,
 		NativeOrchestrator: orchService.Handler(),
+		UIHandler:          ui.Handler(),
 	})
-	httpAddr := ":4000"
+	httpAddr := ":3000"
 	if raw := strings.TrimSpace(os.Getenv("LABOPS_API_PORT")); raw != "" {
 		httpAddr = ":" + raw
 	}

@@ -217,11 +217,6 @@ func startNativeStack(cfg config.Config, wslDistro string) bool {
 		return true
 	}
 
-	labopsDir, err := config.LabOpsDir()
-	if err != nil {
-		cliio.Printf("Error: Unable to determine home directory: %v\n", err)
-		return false
-	}
 	contentDir := config.ContentDir()
 	if err := os.MkdirAll(contentDir, 0o755); err != nil {
 		cliio.Printf("Error: Unable to create content directory: %v\n", err)
@@ -233,22 +228,14 @@ func startNativeStack(cfg config.Config, wslDistro string) bool {
 		return false
 	}
 
-	var labopsVol, contentVol, gitDataVol string
+	var gitDataVol string
 	if runtime.GOOS == "windows" && wslDistro != "" && wslDistro != "native" {
-		labopsVol = platform.ToWSLPath(labopsDir)
-		contentVol = platform.ToWSLPath(contentDir)
 		gitDataVol = platform.ToWSLPath(gitDataDir)
 	} else {
-		labopsVol = labopsDir
-		contentVol = contentDir
 		gitDataVol = gitDataDir
 	}
 
-	imageTag := strings.TrimPrefix(cfg.Channel, "preview-")
-
 	gitImage := cfg.Registry + "/labops-git-server:latest"
-	feImage := cfg.Registry + "/labops-frontend:" + imageTag
-	proxyImage := cfg.Registry + "/labops-proxy:" + imageTag
 
 	var stackImages, labImages []manifest.ManagedImage
 	relManifest, mErr := manifest.FetchReleaseManifest(cfg.CDNURL, cfg.Channel)
@@ -260,13 +247,8 @@ func startNativeStack(cfg config.Config, wslDistro string) bool {
 	}
 
 	for _, img := range stackImages {
-		switch img.Key {
-		case "git-server":
+		if img.Key == "git-server" {
 			gitImage = img.Remote
-		case "frontend":
-			feImage = img.Remote
-		case "proxy":
-			proxyImage = img.Remote
 		}
 	}
 
@@ -289,7 +271,7 @@ func startNativeStack(cfg config.Config, wslDistro string) bool {
 	dockerx.CleanContainers(wslDistro, "labops-proxy", "labops-frontend", "labops-orchestrator", "labops-git-server", "labops-content-sync")
 	cliio.Println("done.")
 
-	if !platform.CheckPortAvailable(3000) {
+	if running, _ := daemon.IsRunning(); !running && !platform.CheckPortAvailable(3000) {
 		cliio.Println("\nError: Port 3000 is already in use by another application on your machine.")
 		cliio.Println("Please close the conflicting application or run 'labops stop' to reset stale containers.")
 		return false
@@ -329,54 +311,12 @@ func startNativeStack(cfg config.Config, wslDistro string) bool {
 		cliio.Printf("Error starting Git Server: %s\n", stderr)
 		return false
 	}
+	cliio.Println("done.")
 
+	cliio.Print("[3/4] Starting LabOps web server & UI... ")
 	if err := daemon.EnsureRunning(cfg.Channel, cfg); err != nil {
-		cliio.Printf("Warning: Background content-sync daemon could not start: %v ", err)
-	}
-
-	cliio.Print("[3/4] Initializing gateway and web UI... ")
-
-	feCmd := []string{
-		"run", "-d",
-		"--name", "labops-frontend",
-		"--net", "labops-net",
-		"--net-alias", "frontend",
-		"--add-host", "host.docker.internal:host-gateway",
-		"--restart", "unless-stopped",
-		"-v", labopsVol + ":/app/.user_data",
-		"-v", contentVol + ":/app/.content:ro",
-		"-e", "NODE_ENV=production",
-		"-e", "NEXT_TELEMETRY_DISABLED=1",
-		"-e", "INTERNAL_ORCHESTRATOR_URL=http://host.docker.internal:4000",
-		"-e", "NEXT_PUBLIC_ORCHESTRATOR_SECRET=local-dev-super-secret",
-		"-e", "USER_DATA_DIR=/app/.user_data",
-		"-e", "CONTENT_LOCAL_DIR=/app/.content",
-		feImage,
-	}
-	if _, stderr, err := dockerx.RunCmd(wslDistro, feCmd...); err != nil {
 		cliio.Println("FAILED")
-		cliio.Printf("Error starting Frontend: %s\n", stderr)
-		return false
-	}
-
-	proxyCmd := []string{
-		"run", "-d",
-		"--name", "labops-proxy",
-		"--net", "labops-net",
-		"--net-alias", "proxy",
-		"--add-host", "host.docker.internal:host-gateway",
-		"--restart", "unless-stopped",
-		"-p", "3000:80",
-		proxyImage,
-	}
-	if _, stderr, err := dockerx.RunCmd(wslDistro, proxyCmd...); err != nil {
-		cliio.Println("FAILED")
-		if strings.Contains(strings.ToLower(stderr), "port is already allocated") || strings.Contains(strings.ToLower(stderr), "address already in use") {
-			cliio.Println("\nError: Port 3000 is already in use by another application on your machine.")
-			cliio.Println("Please close the conflicting application or run 'labops stop' to reset stale containers.")
-		} else {
-			cliio.Printf("Error starting Proxy gateway: %s\n", stderr)
-		}
+		cliio.Printf("Error starting LabOps daemon: %v\n", err)
 		return false
 	}
 	cliio.Println("done.")

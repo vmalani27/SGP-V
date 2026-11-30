@@ -142,7 +142,7 @@ def main() -> int:
         print("\n[promote] ── Step 3: Generating Production Release Manifests ──")
         prod_images = {}
         for svc_name, svc_meta in images.items():
-            if svc_name in ("content-sync", "orchestrator"):
+            if svc_name in ("content-sync", "orchestrator", "frontend", "proxy"):
                 continue
             digest = svc_meta.get("digest", "")
             alias = svc_meta.get("alias", "")

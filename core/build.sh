@@ -10,6 +10,21 @@ set -e
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$ROOT_DIR"
 
+if [ "${1:-}" != "clean" ]; then
+    if [ -d "../next-app" ] && command -v npm >/dev/null 2>&1; then
+        echo "Building static UI (next-app/out)..."
+        npm --prefix ../next-app ci --prefer-offline 2>/dev/null || npm --prefix ../next-app ci
+        npm --prefix ../next-app run build
+        rm -rf internal/ui/dist
+        mkdir -p internal/ui/dist
+        cp -R ../next-app/out/. internal/ui/dist/
+    elif [ -d "../next-app/out" ]; then
+        rm -rf internal/ui/dist
+        mkdir -p internal/ui/dist
+        cp -R ../next-app/out/. internal/ui/dist/
+    fi
+fi
+
 build() {
     local goos=$1
     local goarch=$2

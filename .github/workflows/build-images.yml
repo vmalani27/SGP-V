@@ -31,7 +31,6 @@ jobs:
     name: Detect Changed Components
     runs-on: ubuntu-latest
     outputs:
-      frontend: ${{ steps.filter.outputs.frontend == 'true' || steps.filter.outputs.workflow == 'true' || github.event.inputs.force_build_all == 'true' }}
       lab_images: ${{ steps.filter.outputs.lab_images == 'true' || steps.filter.outputs.workflow == 'true' || github.event.inputs.force_build_all == 'true' }}
     steps:
       - name: Checkout Code
@@ -43,63 +42,12 @@ jobs:
         id: filter
         uses: dorny/paths-filter@v3
         with:
-          base: ${{ github.ref_name }}
+          base: ${{ github.event_name == 'workflow_dispatch' && 'dev' || '' }}
           filters: |
             workflow:
               - '.github/workflows/build-images.yml'
-            frontend:
-              - 'next-app/**'
             lab_images:
               - 'orchestrator/lab-images/**'
-
-  # ── FRONTEND SERVICE ────────────────────────────────────────────
-  build-frontend:
-    name: Build & Push Frontend
-    needs: changes
-    if: needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
-    environment: dev
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ env.AWS_ROLE_TO_ASSUME }}
-          aws-region: ${{ env.ECR_AUTH_REGION }}
-
-      - name: Log in to Amazon ECR Public
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
-        with:
-          registry-type: public
-
-      - name: Determine Tags
-        id: tags
-        run: |
-          BRANCH="${GITHUB_REF_NAME}"
-          SHA="sha-$(echo ${GITHUB_SHA} | cut -c1-7)"
-          echo "branch=${BRANCH}" >> $GITHUB_OUTPUT
-          echo "sha=${SHA}" >> $GITHUB_OUTPUT
-
-      - name: Materialize .env.production
-        run: |
-          cat << 'EOF' > next-app/.env.production
-          NEXT_PUBLIC_ORCHESTRATOR_SECRET=${{ secrets.NEXT_PUBLIC_ORCHESTRATOR_SECRET }}
-          CONTENT_LOCAL_DIR=/app/.content
-          USER_DATA_DIR=/app/.user_data
-          EOF
-
-      - name: Build & Push Frontend Image
-        run: |
-          docker build \
-            --build-arg BASE_IMAGE="${{ env.ECR_PUBLIC_REGISTRY }}/labops-node:20-alpine" \
-            -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-frontend:${{ steps.tags.outputs.branch }}" \
-            -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-frontend:${{ steps.tags.outputs.sha }}" \
-            -f ./next-app/Dockerfile ./next-app
-          docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-frontend:${{ steps.tags.outputs.branch }}"
-          docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-frontend:${{ steps.tags.outputs.sha }}"
 
   # ── LAB RUNTIME IMAGES ──────────────────────────────────────────
   build-lab-images:
@@ -201,8 +149,8 @@ jobs:
   # ── AUDIT & NOTIFY ──────────────────────────────────────────────
   audit-and-notify:
     name: Audit Images (Trivy, DynamoDB & Security Tab)
-    needs: [changes, build-frontend, build-lab-images]
-    if: always() && !cancelled() && (needs.build-frontend.result == 'success' || needs.build-lab-images.result == 'success')
+    needs: [changes, build-lab-images]
+    if: always() && !cancelled() && needs.build-lab-images.result == 'success'
     runs-on: ubuntu-latest
     environment: dev
     steps:
@@ -228,7 +176,6 @@ jobs:
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
           IMAGES=()
-          [ "${{ needs.changes.outputs.frontend }}" == "true" ] && [ "${{ needs.build-frontend.result }}" == "success" ] && IMAGES+=("labops-frontend:${SHA}")
           [ "${{ needs.changes.outputs.lab_images }}" == "true" ] && [ "${{ needs.build-lab-images.result }}" == "success" ] && IMAGES+=("labops-ubuntu:${SHA}" "labops-centos:${SHA}" "labops-docker:${SHA}" "labops-docker-fundamentals:${SHA}" "labops-docker-build:${SHA}" "labops-git-fundamentals:${SHA}")
 
           echo "==> Built images to audit: ${IMAGES[@]}"

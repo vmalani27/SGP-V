@@ -125,17 +125,9 @@ jobs:
           TAG="${{ needs.setup-release.outputs.tag }}"
           REG="${{ env.ECR_PUBLIC_REGISTRY }}"
 
-          echo "Building Services and Lab Images for release ${TAG}..."
-          
-          # 1. Frontend
-          docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-node:20-alpine" -t "${REG}/labops-frontend:${TAG}" --push ./next-app
-          FE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-frontend:${TAG}" --raw | sha256sum | cut -d' ' -f1)
+          echo "Building Lab Images for release ${TAG}..."
 
-          # 2. Proxy
-          docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-nginx:1.27-alpine" -t "${REG}/labops-proxy:${TAG}" --push ./proxy
-          PROXY_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-proxy:${TAG}" --raw | sha256sum | cut -d' ' -f1)
-
-          # 5. Base Labs & Preloaded Labs
+          # Base Labs & Preloaded Labs
           docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:22.04" -t "${REG}/labops-ubuntu:${TAG}" -f ./orchestrator/lab-images/Dockerfile.ubuntu --push ./orchestrator/lab-images
           UBUNTU_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ubuntu:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
@@ -155,11 +147,14 @@ jobs:
           GIT_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-git-fundamentals:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
           # Create images.json audit map
+          GIT_SERVER_DIGEST=""
+          if docker buildx imagetools inspect "${REG}/labops-git-server:latest" --raw > git-server-manifest.json 2>/dev/null && [ -s git-server-manifest.json ]; then
+            GIT_SERVER_DIGEST="sha256:$(sha256sum git-server-manifest.json | cut -d' ' -f1)"
+            rm -f git-server-manifest.json
+          fi
           cat <<EOF > images.json
           {
-            "frontend": { "remote": "${REG}/labops-frontend:${TAG}", "digest": "sha256:${FE_DIGEST}" },
-            "proxy": { "remote": "${REG}/labops-proxy:${TAG}", "digest": "sha256:${PROXY_DIGEST}" },
-            "git-server": { "remote": "${REG}/labops-git-server:latest", "digest": "" },
+            "git-server": { "remote": "${REG}/labops-git-server:latest", "digest": "${GIT_SERVER_DIGEST}" },
             "labops-ubuntu": { "remote": "${REG}/labops-ubuntu:${TAG}", "digest": "sha256:${UBUNTU_DIGEST}", "alias": "labops-ubuntu:latest" },
             "labops-centos": { "remote": "${REG}/labops-centos:${TAG}", "digest": "sha256:${CENTOS_DIGEST}", "alias": "labops-centos:latest" },
             "labops-docker": { "remote": "${REG}/labops-docker:${TAG}", "digest": "sha256:${DOCKER_DIGEST}", "alias": "labops-docker:latest" },
@@ -235,11 +230,40 @@ jobs:
               --paths "/releases/*" "/latest.json" "/catalog.json"
           fi
 
-  # ── 5. CROSS-COMPILE LABOPS CLI & CREATE GITHUB RELEASE ──────────
+  # ── 5. BUILD EMBEDDED STATIC UI ───────────────────────────────────
+  build-ui:
+    name: Build Static UI (next-app/out)
+    runs-on: ubuntu-latest
+    needs: setup-release
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: next-app/package-lock.json
+
+      - name: Build Next.js Static Export
+        working-directory: ./next-app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Upload Static UI Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ui-dist
+          path: ./next-app/out/
+          retention-days: 1
+
+  # ── 6. CROSS-COMPILE LABOPS CLI & CREATE GITHUB RELEASE ──────────
   build-release-cli:
     name: Build LabOps CLI & Create GitHub Release
     runs-on: ubuntu-latest
-    needs: [setup-release, publish-release]
+    needs: [setup-release, publish-release, build-ui]
     strategy:
       fail-fast: false
       matrix:
@@ -257,11 +281,24 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Download Embedded Static UI
+        uses: actions/download-artifact@v4
+        with:
+          name: release-ui-dist
+          path: ./core/internal/ui/dist
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: '1.22'
           check-latest: true
+
+      - name: Test & Vet Core (Linux runner)
+        if: matrix.os == 'linux'
+        working-directory: ./core
+        run: |
+          go test -count=1 ./...
+          go vet ./...
 
       - name: Compile Binary
         working-directory: ./core

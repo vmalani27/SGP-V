@@ -13,8 +13,7 @@ Write-Host "==================================================" -ForegroundColor
 Write-Host ""
 
 $images = @(
-    @{ Name = "Frontend Service"; Remote = "$Registry/labops-frontend:$Tag" },
-    @{ Name = "Content-Sync Service"; Remote = "$Registry/labops-content-sync:$Tag" },
+    @{ Name = "Git Server Image"; Remote = "$Registry/labops-git-server:latest" },
     @{ Name = "Base Ubuntu Lab Image"; Remote = "$Registry/labops-ubuntu:$Tag"; Aliases = @("labops-ubuntu:latest", "sgp-lab-ubuntu:latest") },
     @{ Name = "Docker-in-Docker Lab Image"; Remote = "$Registry/labops-docker:$Tag"; Aliases = @("labops-docker:latest", "sgp-lab-docker:latest") },
     @{ Name = "Docker Fundamentals Lab Image"; Remote = "$Registry/labops-docker-fundamentals:$Tag"; Aliases = @("labops-docker-fundamentals:latest", "sgp-lab-docker-fundamentals:latest") },

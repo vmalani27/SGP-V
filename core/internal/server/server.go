@@ -28,6 +28,8 @@ type Options struct {
 	OrchestratorHTTPClient *http.Client
 	// NativeOrchestrator, when set, serves orchestrator routes locally instead of proxying.
 	NativeOrchestrator http.Handler
+	// UIHandler, when set, serves the embedded static frontend at "/" and unmatched routes.
+	UIHandler http.Handler
 }
 
 // Server serves the LabOps local content and user state APIs.
@@ -39,6 +41,7 @@ type Server struct {
 	gitClient *http.Client
 	orchProxy http.Handler
 	nativeOrc http.Handler
+	uiHandler http.Handler
 	mux       *http.ServeMux
 	handler   http.Handler
 }
@@ -56,6 +59,7 @@ func New(opts Options) *Server {
 		gitURL:    opts.GitURL,
 		gitClient: gc,
 		nativeOrc: opts.NativeOrchestrator,
+		uiHandler: opts.UIHandler,
 		mux:       http.NewServeMux(),
 	}
 	if strings.TrimSpace(opts.OrchestratorURL) != "" {
@@ -103,18 +107,21 @@ func (s *Server) registerRoutes() {
 			s.mux.Handle(prefix, s.nativeOrc)
 			s.mux.Handle(prefix+"/", s.nativeOrc)
 		}
-		return
+	} else {
+		// Orchestrator proxy (health, labs, demos, schemas)
+		s.mux.HandleFunc("/health", s.handleOrchestratorProxy)
+		s.mux.HandleFunc("/health/{rest...}", s.handleOrchestratorProxy)
+		s.mux.HandleFunc("/labs", s.handleOrchestratorProxy)
+		s.mux.HandleFunc("/labs/{rest...}", s.handleOrchestratorProxy)
+		s.mux.HandleFunc("/demos", s.handleOrchestratorProxy)
+		s.mux.HandleFunc("/demos/{rest...}", s.handleOrchestratorProxy)
+		s.mux.HandleFunc("/schemas", s.handleOrchestratorProxy)
+		s.mux.HandleFunc("/schemas/{rest...}", s.handleOrchestratorProxy)
 	}
 
-	// Orchestrator proxy (health, labs, demos, schemas)
-	s.mux.HandleFunc("/health", s.handleOrchestratorProxy)
-	s.mux.HandleFunc("/health/{rest...}", s.handleOrchestratorProxy)
-	s.mux.HandleFunc("/labs", s.handleOrchestratorProxy)
-	s.mux.HandleFunc("/labs/{rest...}", s.handleOrchestratorProxy)
-	s.mux.HandleFunc("/demos", s.handleOrchestratorProxy)
-	s.mux.HandleFunc("/demos/{rest...}", s.handleOrchestratorProxy)
-	s.mux.HandleFunc("/schemas", s.handleOrchestratorProxy)
-	s.mux.HandleFunc("/schemas/{rest...}", s.handleOrchestratorProxy)
+	if s.uiHandler != nil {
+		s.mux.Handle("/", s.uiHandler)
+	}
 }
 
 func (s *Server) handleOrchestratorProxy(w http.ResponseWriter, r *http.Request) {

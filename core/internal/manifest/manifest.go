@@ -48,7 +48,7 @@ type ReleaseManifest struct {
 
 // IsRetiredImageKey reports whether key refers to a retired image that should be skipped.
 func IsRetiredImageKey(key string) bool {
-	return key == "content-sync" || key == "orchestrator"
+	return key == "content-sync" || key == "orchestrator" || key == "frontend" || key == "proxy"
 }
 
 // ImageDisplayName returns the human-friendly name for a managed image key.
@@ -89,8 +89,6 @@ func DefaultImages(registryBase string, channel string) []ManagedImage {
 		tag = strings.TrimPrefix(channel, "preview-")
 	}
 	return []ManagedImage{
-		{Key: "frontend", Name: "Frontend Service", Remote: base + "/labops-frontend:" + tag},
-		{Key: "proxy", Name: "Proxy Image", Remote: base + "/labops-proxy:" + tag},
 		{Key: "git-server", Name: "Git Server Image", Remote: base + "/labops-git-server:latest"},
 		{Key: "labops-ubuntu", Name: "Base Ubuntu Lab Image", Remote: base + "/labops-ubuntu:" + tag, Tags: []string{"labops-ubuntu:latest"}},
 		{Key: "labops-centos", Name: "CentOS Stream 9 Lab", Remote: base + "/labops-centos:" + tag, Tags: []string{"labops-centos:latest"}},

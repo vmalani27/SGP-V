@@ -37,6 +37,8 @@ core/labops.exe
 core/labops-*
 !core/labops-windows-amd64.exe
 core/*.exe
+core/internal/ui/dist/*
+!core/internal/ui/dist/index.html
 *.tar
 !orchestrator/lab-images/preloads/*.tar
 *.tar.gz
