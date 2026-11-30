@@ -1,8 +1,8 @@
 # Control-Plane API & WebSocket Contracts
 
-Authoritative contract specification between the frontend (`next-app/`), reverse proxy (`proxy/nginx.conf`), and orchestrator (`orchestrator/`), verified against the live WSL stack (`http://localhost:3000` and `orchestrator:8000`).
+Authoritative contract specification between the frontend (`next-app/`), reverse proxy (`proxy/nginx.conf`), and the native Go orchestrator in `core/internal/orchestrator`, verified against the live WSL stack (`http://localhost:3000` and host daemon port `4000`).
 
-This document serves as the parity target for consolidating the control plane into Go (see [Native App Distribution Roadmap](../5-future-tasks/native-app-distribution-roadmap.md)).
+The Python orchestrator in `orchestrator/` remains as historical reference only; it is no longer part of the active runtime stack.
 
 ---
 
@@ -13,14 +13,14 @@ All browser traffic enters `http://localhost:3000`:
 
 | Path Pattern | Upstream | Notes |
 |---|---|---|
-| `/ws/*` | `orchestrator:8000` | WebSocket upgrade (`86400s` read/send timeout) |
-| `/labs`, `/labs/*`, `/demos`, `/demos/*`, `/health`, `/health/*` | `orchestrator:8000` | `300s` read timeout |
+| `/ws/*` | `core_upstream` (`host.docker.internal:4000`) | WebSocket upgrade (`86400s` read/send timeout) |
+| `/labs`, `/labs/*`, `/demos`, `/demos/*`, `/health`, `/health/*`, `/schemas`, `/schemas/*` | `core_upstream` (`host.docker.internal:4000`) | `300s` read timeout, including `/labs|demos/{id}/proxy/*` |
 | `/git/*` | `git-server:3000` | Strips `/git/` prefix; `100M` max body |
 | `/` (everything else, including `/api/*`) | `frontend:3000` | Next.js pages, static assets, `/api/local-content/*`, `/api/user/*` |
 
-> **Gap:** `orchestrator` exposes `/schemas/yaml` and `/schemas/sample`, but `proxy/nginx.conf` does not route `/schemas/*`, so `GET http://localhost:3000/schemas/yaml` currently falls through to Next.js (`404`).
+The Go control plane in `core/internal/server` owns this route boundary via `core/internal/orchestrator`, including `/schemas/*`.
 
-### Orchestrator Secret Verification (`orchestrator/app/utils/auth.py`)
+### Orchestrator Secret Verification (`core/internal/orchestrator/http.go`)
 Protected orchestrator routes enforce `verify_orchestrator_secret`, checking in order:
 1. `Authorization: Bearer <secret>`
 2. `x-orchestrator-secret: <secret>` header
@@ -113,7 +113,7 @@ All `/labs/*` endpoints except `/labs/{session_id}/proxy/{port}*` require `verif
 | Method & Path | Request | Response / Behavior |
 |---|---|---|
 | `POST /labs` | `{"lab_id", "image", "user_id", "course_id", "module_id", "apt_packages", "pre_pull", "setup": [{"command": "..."}]}` | Guarded by `global_provisioning_lock`. Reuses existing running container matching `(user_id, lab_id)` labels if present. Otherwise starts container (`sysbox-runc` or `privileged`), runs `pre_pull` (after `wait_for_docker`), runs `setup` commands as `root`, `chown -R student:student /home/student`, activates `/usr/local/labs/{n}` symlinks if present, starts detached `tmux` session `"lab"` as `student`, returns `LabSession`. |
-| `GET /labs` | — | Returns `{"labs": [<container_info + session_id/lab_type/lab_id/status>], "active_sessions": N}`. **See mismatch §5.1.** |
+| `GET /labs` | — | Returns `{"labs": [<container_info + session_id/lab_type/lab_id/status>], "active_sessions": N}`. The frontend normalizes this envelope to an array in `api.labs.list()`. |
 | `GET /labs/by_key?user_id=...&lab_id=...` | Query params | Finds containers matching `com.labops.user_id` + `com.labops.lab_id`, recovers `LabSession` into `sessions`, returns newest `LabSession` or `404`. |
 | `GET /labs/{session_id}` | — | Returns `LabSession` or `404`. |
 | `POST /labs/{session_id}/activate` | `{"lab_id": "lab-N"}` | Runs `activate_lab` (`lab_id_to_number`), updates `session.lab_id`, returns `LabSession`. |
@@ -138,7 +138,8 @@ Demos are disposable, ungraded containers addressed by Docker labels (`com.labop
 | `POST /demos` | Secret | `{"demo_id", "image", "user_id", "course_id", "module_id", "pre_pull"}`. Per-`(user_id, demo_id)` mutex + `global_provisioning_lock`. Destroys & recreates if existing container image mismatches `resolve_image(...)`. Waits for inner Docker if `docker` binary exists or `pre_pull` non-empty; ensures `usermod -aG docker student`. | Reused: `{"name", "status", "container_id", "reused": true}`<br>Created: `{"name", "status", "container_id"}` |
 | `GET /demos/by_key?user_id=...&demo_id=...` | Secret | Returns newest **running** container matching labels, or `404`. | Container info dict |
 | `POST /demos/{name}/exec` | Secret | `{"command", "user": "root", "user_id": ""}`. `{name}` may be container name or `demo_id`. Returns `409` if container is not running. | `{"exit_code": int, "output": str}` |
-| `DELETE /demos/{name}?user_id=...` | Secret | `{name}` may be container name or `demo_id`. Destroys container if present (no-op if gone). | Currently `200 null` (**see mismatch §5.3**) |
+| `POST /demos/{name}/reset?user_id=...` | Secret | `{name}` may be container name or `demo_id`. Destroys container if present (no-op if gone). | `{"status": "destroyed"}` |
+| `DELETE /demos/{name}?user_id=...` | Secret | `{name}` may be container name or `demo_id`. Destroys container if present (no-op if gone). | `{"status": "destroyed"}` |
 | `GET /demos/{name}/ports/{port}?user_id=...` | Secret | TCP connect probe (`0.3s` timeout). | `{"open": bool, "port": int, "container"?: str}` |
 | `ANY /demos/{name}/proxy/{port}[/{path}]?user_id=...` | No auth | Proxies HTTP to `http://{host_target}:{port}/{path}`. | Proxied response or `502` JSON |
 
@@ -225,14 +226,11 @@ Default user state document (`version: 1`):
 
 ---
 
-## 5. Known Contract Mismatches to Fix
+## 5. Contract Mismatch Status
 
-1. **`GET /labs` shape (`labs.py` vs. `api.ts` / `Navbar.tsx`)**:
-   - `orchestrator` returns `{"labs": [...], "active_sessions": N}`.
-   - `next-app/lib/api.ts` (`api.labs.list()`) declares an array return type and `Navbar.tsx` calls `labs.find(...)`, which fails at runtime when sessions exist or throws `TypeError: labs.find is not a function`.
-2. **`POST /demos/{demoId}/reset` missing (`api.ts` vs. `demos.py`)**:
-   - `api.demos.reset` calls `POST /demos/{demoId}/reset?user_id={userId}`, which returns `404 Not Found`. (`DemoTerminal.tsx` currently works around this by calling `api.demos.destroy` + re-ensuring.)
-3. **`DELETE /demos/{name}` returns `null` (`demos.py` vs. `api.ts`)**:
-   - `destroy_demo` lacks a `return` statement, returning `200 null` instead of `{"status": "destroyed"}`.
-4. **`/schemas/*` not routed in `proxy/nginx.conf`**:
-   - `GET /schemas/yaml` and `GET /schemas/sample` are served by `orchestrator` on `:8000` but not forwarded by Nginx on `:3000`.
+All mismatches found during the original live contract audit are resolved:
+
+1. **`GET /labs` shape (`labs.py` vs. `api.ts` / `Navbar.tsx`)** — resolved: `GET /labs` remains an object envelope, and `api.labs.list()` now normalizes both `{"labs": [...]}` and legacy array responses to `LabListEntry[]`. `Navbar.tsx` additionally guards with `Array.isArray`.
+2. **`POST /demos/{demoId}/reset` missing (`api.ts` vs. `demos.py`)** — resolved: `POST /demos/{name}/reset?user_id=...` destroys the live demo container idempotently and returns `{"status": "destroyed"}`.
+3. **`DELETE /demos/{name}` returns `null` (`demos.py` vs. `api.ts`)** — resolved: `destroy_demo` returns `{"status": "destroyed"}`.
+4. **`/schemas/*` not routed in `proxy/nginx.conf`** — resolved: Nginx and the Go control plane both proxy `/schemas` and `/schemas/*` to the orchestrator.

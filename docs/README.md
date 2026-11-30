@@ -7,7 +7,7 @@ environments).
 These docs are the authoritative reference for the current `SGP-V` project.
 They reflect the modern local-first architecture: a `content-v2/` YAML source of truth,
 an automated CDN distribution pipeline (GitHub Actions -> AWS S3 / CloudFront CDN),
-background CLI content sync (`cli/`),
+background native content sync (`core/`),
 a 100% local-first Next.js `frontend` (persisting user state to `~/.labops/user_state.json`),
 and an `orchestrator` that manages isolated Docker/Sysbox lab containers.
 All user interactions are unified under a single public address (`http://localhost:3000`) via Nginx reverse proxy.
@@ -33,6 +33,7 @@ Guides for building, running, and troubleshooting the platform locally.
 |-----|----------------|
 | [Setup Guide](2-development/setup.md) | Prerequisites, Firebase credentials, **AWS IAM credentials** (dev/beta), Floci S3, publishing, starting the stack + VM |
 | [Development Guide](2-development/development.md) | Hot reload, volume mounts, commands, orchestrator VM lifecycle, pitfalls |
+| [LabOps Core Developer Guide](2-development/labops-core.md) | Native `core/` module scope, completed root refactor and rename checklist, and remaining migration notes |
 | [Base Images](2-development/base-images.md) | Current Docker base images, stages, and lab-image inheritance |
 | [AWS S3 Private Downloads](aws-s3-private-downloads.md) | Presigned-URL content download, IAM policy + env var setup for private S3 buckets |
 | [Manual Testing](2-development/TESTING.md) | End-to-end manual test suite (worker, sync, validation, content bootstrap) |
@@ -77,14 +78,14 @@ Historical documents kept for reference.
 | Doc | What it covers |
 |-----|----------------|
 | [Root README](../README.md) | System overview, architecture diagram, and service mapping |
-| [Service READMEs](../README.md#architecture--components) | `next-app/` · `orchestrator/` · `cli/` · `proxy/` |
+| [Service READMEs](../README.md#architecture--components) | `next-app/` · `orchestrator/` · `core/` · `proxy/` |
 | [Postman API suite](../postman/README.md) | End-to-end API collection for orchestrator endpoints |
 
 ## Codebase at a glance
 
 ```
 SGP-V/
-├── cli/                 # Go CLI binary (`labops`) — cross-platform launcher & manager
+├── core/                # Go native control plane and `labops` binary — launcher, daemon, local APIs
 ├── next-app/            # Next.js 15 frontend — local-first player, catalog & user state
 ├── orchestrator/        # FastAPI service — lab container lifecycle & WebSocket terminal
 ├── proxy/               # Nginx reverse proxy routing http://localhost:3000

@@ -56,7 +56,6 @@ jobs:
       branch: ${{ steps.slug.outputs.branch }}
       workflow: ${{ steps.filter.outputs.workflow }}
       frontend: ${{ steps.filter.outputs.frontend }}
-      orchestrator: ${{ steps.filter.outputs.orchestrator }}
       proxy: ${{ steps.filter.outputs.proxy }}
       lab_ubuntu: ${{ steps.filter.outputs.lab_ubuntu }}
       lab_centos: ${{ steps.filter.outputs.lab_centos }}
@@ -90,10 +89,6 @@ jobs:
               - 'scripts/manage_image_registry.py'
             frontend:
               - 'next-app/**'
-            orchestrator:
-              - 'orchestrator/app/**'
-              - 'orchestrator/Dockerfile'
-              - 'orchestrator/requirements.txt'
             proxy:
               - 'proxy/**'
             lab_ubuntu:
@@ -195,7 +190,6 @@ jobs:
           cat missing.json
 
           NEED_FE=$(jq -r '.frontend' missing.json)
-          NEED_ORCH=$(jq -r '.orchestrator' missing.json)
           NEED_PROXY=$(jq -r '.proxy' missing.json)
           NEED_UBUNTU=$(jq -r '."labops-ubuntu"' missing.json)
           NEED_CENTOS=$(jq -r '."labops-centos"' missing.json)
@@ -216,19 +210,7 @@ jobs:
             echo "==> Skipping frontend: unchanged and registered in DynamoDB."
           fi
 
-          # 2. Orchestrator
-          if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.orchestrator }}" = "true" ] || [ "${NEED_ORCH}" = "false" ]; then
-            echo "==> Building orchestrator..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-python:3.12-alpine" \
-              -t "${REG}/labops-orchestrator:${SLUG}" -t "${REG}/labops-orchestrator:preview-${SLUG}" -t "${REG}/labops-orchestrator:${SHA_TAG}" --push ./orchestrator
-            ORCH_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-orchestrator:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
-            python scripts/manage_image_registry.py record --category app --name orchestrator \
-              --remote "${REG}/labops-orchestrator:${SLUG}" --digest "${ORCH_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}"
-          else
-            echo "==> Skipping orchestrator: unchanged and registered in DynamoDB."
-          fi
-
-          # 3. Proxy
+          # 2. Proxy
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.proxy }}" = "true" ] || [ "${NEED_PROXY}" = "false" ]; then
             echo "==> Building proxy..."
             docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-nginx:1.27-alpine" \
@@ -447,7 +429,7 @@ jobs:
           check-latest: true
 
       - name: Compile Binary
-        working-directory: ./cli
+        working-directory: ./core
         env:
           CGO_ENABLED: 0
           GOOS: ${{ matrix.os }}
@@ -465,7 +447,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: preview-cli-${{ matrix.os }}-${{ matrix.arch }}
-          path: ./cli/${{ matrix.binary }}
+          path: ./core/${{ matrix.binary }}
 
   # ── 5. BUNDLE & PUBLISH CLI PREVIEW ──────────────────────────────
   package-preview-bundle:

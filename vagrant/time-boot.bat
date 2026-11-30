@@ -16,7 +16,7 @@ for /F "tokens=1-4 delims=:.," %%a in ("!t_start!") do (
 )
 
 :: Run the Go CLI start command
-call cli\labops.exe start
+call core\labops.exe start
 
 if %ERRORLEVEL% NEQ 0 (
     echo.

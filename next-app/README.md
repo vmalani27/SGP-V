@@ -105,7 +105,7 @@ Default configuration is provided in `.env.sample`:
 ```env
 # Orchestrator Configuration
 NEXT_PUBLIC_ORCHESTRATOR_URL=              # Leave blank when behind Nginx reverse proxy (same-origin)
-INTERNAL_ORCHESTRATOR_URL=http://orchestrator:8000
+INTERNAL_ORCHESTRATOR_URL=http://host.docker.internal:4000
 NEXT_PUBLIC_ORCHESTRATOR_SECRET=local-dev-super-secret
 
 # Local Storage Paths

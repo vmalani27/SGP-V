@@ -7,7 +7,7 @@ on:
       - master
       - main
     paths:
-      - 'cli/**'
+      - 'core/**'
       - '.github/workflows/build-cli.yml'
   workflow_dispatch:
     inputs:
@@ -59,7 +59,7 @@ jobs:
           check-latest: true
 
       - name: Compile Binary
-        working-directory: ./cli
+        working-directory: ./core
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             CHANNEL="${{ github.event.inputs.channel }}"
@@ -78,7 +78,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.binary }}
-          path: ./cli/${{ matrix.binary }}
+          path: ./core/${{ matrix.binary }}
           retention-days: 14
 
   # ── 2. BUNDLE & CHECKSUM ────────────────────────────────────────

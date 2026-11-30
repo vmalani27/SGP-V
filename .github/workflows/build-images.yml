@@ -31,7 +31,6 @@ jobs:
     name: Detect Changed Components
     runs-on: ubuntu-latest
     outputs:
-      orchestrator: ${{ steps.filter.outputs.orchestrator == 'true' || steps.filter.outputs.workflow == 'true' || github.event.inputs.force_build_all == 'true' }}
       frontend: ${{ steps.filter.outputs.frontend == 'true' || steps.filter.outputs.workflow == 'true' || github.event.inputs.force_build_all == 'true' }}
       lab_images: ${{ steps.filter.outputs.lab_images == 'true' || steps.filter.outputs.workflow == 'true' || github.event.inputs.force_build_all == 'true' }}
     steps:
@@ -48,55 +47,10 @@ jobs:
           filters: |
             workflow:
               - '.github/workflows/build-images.yml'
-            orchestrator:
-              - 'orchestrator/app/**'
-              - 'orchestrator/Dockerfile'
-              - 'orchestrator/requirements.txt'
             frontend:
               - 'next-app/**'
             lab_images:
               - 'orchestrator/lab-images/**'
-
-  # ── ORCHESTRATOR SERVICE ────────────────────────────────────────
-  build-orchestrator:
-    name: Build & Push Orchestrator
-    needs: changes
-    if: needs.changes.outputs.orchestrator == 'true'
-    runs-on: ubuntu-latest
-    environment: dev
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ env.AWS_ROLE_TO_ASSUME }}
-          aws-region: ${{ env.ECR_AUTH_REGION }}
-
-      - name: Log in to Amazon ECR Public
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
-        with:
-          registry-type: public
-
-      - name: Determine Tags
-        id: tags
-        run: |
-          BRANCH="${GITHUB_REF_NAME}"
-          SHA="sha-$(echo ${GITHUB_SHA} | cut -c1-7)"
-          echo "branch=${BRANCH}" >> $GITHUB_OUTPUT
-          echo "sha=${SHA}" >> $GITHUB_OUTPUT
-
-      - name: Build & Push Orchestrator Image
-        run: |
-          docker build \
-            --build-arg BASE_IMAGE="${{ env.ECR_PUBLIC_REGISTRY }}/labops-python:3.12-alpine" \
-            -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-orchestrator:${{ steps.tags.outputs.branch }}" \
-            -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-orchestrator:${{ steps.tags.outputs.sha }}" \
-            -f ./orchestrator/Dockerfile ./orchestrator
-          docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-orchestrator:${{ steps.tags.outputs.branch }}"
-          docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-orchestrator:${{ steps.tags.outputs.sha }}"
 
   # ── FRONTEND SERVICE ────────────────────────────────────────────
   build-frontend:
@@ -247,8 +201,8 @@ jobs:
   # ── AUDIT & NOTIFY ──────────────────────────────────────────────
   audit-and-notify:
     name: Audit Images (Trivy, DynamoDB & Security Tab)
-    needs: [changes, build-orchestrator, build-frontend, build-lab-images]
-    if: always() && !cancelled() && (needs.build-orchestrator.result == 'success' || needs.build-frontend.result == 'success' || needs.build-lab-images.result == 'success')
+    needs: [changes, build-frontend, build-lab-images]
+    if: always() && !cancelled() && (needs.build-frontend.result == 'success' || needs.build-lab-images.result == 'success')
     runs-on: ubuntu-latest
     environment: dev
     steps:
@@ -274,7 +228,6 @@ jobs:
           TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
           IMAGES=()
-          [ "${{ needs.changes.outputs.orchestrator }}" == "true" ] && [ "${{ needs.build-orchestrator.result }}" == "success" ] && IMAGES+=("labops-orchestrator:${SHA}")
           [ "${{ needs.changes.outputs.frontend }}" == "true" ] && [ "${{ needs.build-frontend.result }}" == "success" ] && IMAGES+=("labops-frontend:${SHA}")
           [ "${{ needs.changes.outputs.lab_images }}" == "true" ] && [ "${{ needs.build-lab-images.result }}" == "success" ] && IMAGES+=("labops-ubuntu:${SHA}" "labops-centos:${SHA}" "labops-docker:${SHA}" "labops-docker-fundamentals:${SHA}" "labops-docker-build:${SHA}" "labops-git-fundamentals:${SHA}")
 

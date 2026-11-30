@@ -131,11 +131,7 @@ jobs:
           docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-node:20-alpine" -t "${REG}/labops-frontend:${TAG}" --push ./next-app
           FE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-frontend:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
-          # 2. Orchestrator
-          docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-python:3.12-alpine" -t "${REG}/labops-orchestrator:${TAG}" --push ./orchestrator
-          ORCH_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-orchestrator:${TAG}" --raw | sha256sum | cut -d' ' -f1)
-
-          # 3. Proxy
+          # 2. Proxy
           docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-nginx:1.27-alpine" -t "${REG}/labops-proxy:${TAG}" --push ./proxy
           PROXY_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-proxy:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
@@ -162,7 +158,6 @@ jobs:
           cat <<EOF > images.json
           {
             "frontend": { "remote": "${REG}/labops-frontend:${TAG}", "digest": "sha256:${FE_DIGEST}" },
-            "orchestrator": { "remote": "${REG}/labops-orchestrator:${TAG}", "digest": "sha256:${ORCH_DIGEST}" },
             "proxy": { "remote": "${REG}/labops-proxy:${TAG}", "digest": "sha256:${PROXY_DIGEST}" },
             "git-server": { "remote": "${REG}/labops-git-server:latest", "digest": "" },
             "labops-ubuntu": { "remote": "${REG}/labops-ubuntu:${TAG}", "digest": "sha256:${UBUNTU_DIGEST}", "alias": "labops-ubuntu:latest" },
@@ -269,7 +264,7 @@ jobs:
           check-latest: true
 
       - name: Compile Binary
-        working-directory: ./cli
+        working-directory: ./core
         env:
           CGO_ENABLED: 0
           GOOS: ${{ matrix.os }}
@@ -288,7 +283,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cli-release-binary-${{ matrix.os }}-${{ matrix.arch }}
-          path: ./cli/${{ matrix.binary }}
+          path: ./core/${{ matrix.binary }}
 
   # ── 6. PUBLISH GITHUB RELEASE ────────────────────────────────────
   publish-github-release:

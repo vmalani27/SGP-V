@@ -14,7 +14,6 @@ Write-Host ""
 
 $images = @(
     @{ Name = "Frontend Service"; Remote = "$Registry/labops-frontend:$Tag" },
-    @{ Name = "Orchestrator Service"; Remote = "$Registry/labops-orchestrator:$Tag" },
     @{ Name = "Content-Sync Service"; Remote = "$Registry/labops-content-sync:$Tag" },
     @{ Name = "Base Ubuntu Lab Image"; Remote = "$Registry/labops-ubuntu:$Tag"; Aliases = @("labops-ubuntu:latest", "sgp-lab-ubuntu:latest") },
     @{ Name = "Docker-in-Docker Lab Image"; Remote = "$Registry/labops-docker:$Tag"; Aliases = @("labops-docker:latest", "sgp-lab-docker:latest") },

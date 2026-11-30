@@ -26,7 +26,7 @@ flowchart TB
         Validator["Content Validator\n(scripts/validator.py)"]
         Packager["Tarball & Catalog Builder\n(scripts/validate_content.py)"]
         CloudFront[("AWS CloudFront CDN + S3\n(d3rqfqpemi0u1s.cloudfront.net)\n- latest.json\n- catalog.json\n- published/<sha>/content.tar.gz")]
-        GHCR[("GitHub Container Registry (GHCR)\n- labops-frontend\n- labops-orchestrator\n- labops-content-sync\n- labops-ubuntu\n- labops-docker")]
+        GHCR[("GitHub Container Registry (GHCR)\n- labops-frontend\n- labops-proxy\n- labops-ubuntu\n- labops-docker")]
     end
 
     subgraph LocalWorkspace ["2. Local Student Workspace (Docker on WSL2 / Native / Desktop)"]
@@ -123,7 +123,7 @@ sequenceDiagram
 | **`frontend`** `next-app/` | *(proxied)* | 3000 | Next.js 15 UI: local course catalog, chapter slide player, task runner, xterm.js terminal integration, and local user progress persistence (`user_state.json`). **Zero remote backend or database calls.** |
 | **`content-sync`** `sidecars/content-sync/` | — | — | Lightweight Go background daemon (< 8MB RAM, 0% CPU): continuously polls the CloudFront CDN (`latest.json`), verifies SHA256 integrity, and extracts content releases into the shared `/content` volume. |
 | **`orchestrator`** `orchestrator/` | *(proxied)* | 8000 | FastAPI container supervisor: manages Docker sandbox containers (`labops-lab-*`), provides authenticated WebSocket terminal PTY sessions with pre-warmed `tmux`, and executes server-side validation checks. |
-| **`cli`** `cli/` | — | — | Standalone Go executable (`labops`): local environment bootstrapper with zero plumbing exposure (`start`, `stop`, `restart`, `status`, `update`, `doctor`, `logs`). |
+| **`core`** `core/` | — | — | Native Go control plane and `labops` executable: local environment bootstrapper, daemon, local APIs, and compatibility proxies (`start`, `stop`, `restart`, `status`, `update`, `doctor`, `logs`). |
 
 ---
 
@@ -214,7 +214,7 @@ To run the complete platform from source:
 
 4. **Build the CLI binary**:
    ```bash
-   cd cli
+   cd core
    ./build.sh        # On Linux/macOS
    build.bat         # On Windows
    ```

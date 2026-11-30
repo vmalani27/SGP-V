@@ -55,10 +55,6 @@ def generate_release_manifest(
                 "remote": f"{registry_base}/labops-frontend:{tag}",
                 "digest": "",
             },
-            "orchestrator": {
-                "remote": f"{registry_base}/labops-orchestrator:{tag}",
-                "digest": "",
-            },
             "proxy": {
                 "remote": f"{registry_base}/labops-proxy:{tag}",
                 "digest": "",

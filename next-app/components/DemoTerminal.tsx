@@ -92,7 +92,7 @@ export default function DemoTerminal({ spec, onClose }: DemoTerminalProps) {
     setSession(null);
     setPhase('idle');
     try {
-      await api.demos.destroy(spec.id);
+      await api.demos.reset(spec.id);
     } catch {
       // ignore
     }

@@ -104,7 +104,7 @@ export default function Navbar() {
     const fetchActiveLabs = async () => {
       try {
         const labs = await api.labs.list();
-        if (!mounted) return;
+        if (!mounted || !Array.isArray(labs)) return;
         const running = labs.find((l: any) => l.status === 'running');
         if (running) {
           setActiveLab(running);

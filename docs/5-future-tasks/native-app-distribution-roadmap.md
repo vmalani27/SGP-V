@@ -1,7 +1,7 @@
 # Native App Distribution & Control-Plane Consolidation Roadmap
 
-**Status:** Proposed / Planning  
-**Scope:** Application packaging, distribution, and control-plane consolidation (`cli/`, `next-app/`, `orchestrator/`, `sidecars/content-sync/`, `proxy/`).  
+**Status:** In progress — compatibility bridge, Core refactor, and `cli/` → `core/` rename landed; orchestrator port and static packaging remain.
+**Scope:** Application packaging, distribution, and control-plane consolidation (`core/`, `next-app/`, `orchestrator/`, `proxy/`).
 **Non-Goal:** Replacing Docker/Sysbox for **lab and demo sandboxes**. Lab environments (`labops-ubuntu`, `labops-centos`, `labops-docker`, `labops-docker-fundamentals`, `labops-docker-build`, `labops-git-fundamentals`) and `labops-git-server` remain container-based.
 
 ---
@@ -11,7 +11,7 @@
 Currently, running LabOps locally requires pulling and running **5 control-plane containers** (`labops-proxy`, `labops-frontend`, `labops-orchestrator`, `labops-content-sync`, `labops-git-server`) in addition to **6 lab runtime images**:
 
 1. **Registry Rate-Limiting Risk at Scale**: Anonymous pulls from Amazon ECR Public (`public.ecr.aws`) can throttle shared university, office, or NAT IPs—affecting both app updates and large lab images.
-2. **Container Overhead for a Local UI/Control Plane**: Shipping Next.js, FastAPI/Python, and Nginx inside separate Docker images forces `--privileged` Docker-socket mounting on `labops-orchestrator`, duplicates content-sync logic (`cli/content.go` vs. `sidecars/content-sync/`), and makes minor frontend/CLI fixes require multi-image rebuilds and pulls.
+2. **Container Overhead for a Local UI/Control Plane**: Shipping Next.js, FastAPI/Python, and Nginx inside separate Docker images forces `--privileged` Docker-socket mounting on `labops-orchestrator`, previously duplicated content-sync logic (now consolidated in `core/internal/content`), and makes minor frontend/Core fixes require multi-image rebuilds and pulls.
 3. **End-User UX**: Installing Python virtual environments or Node.js on student machines is slow and fragile across OSes, while exposing `localhost:3000` across multiple containers feels server-centric rather than like a cohesive local app.
 
 ---
@@ -31,7 +31,7 @@ labops (single native Go binary / .msi / .exe / Linux package)
 │   ├── /ws/*                  (PTY WebSocket bridge to docker exec)
 │   └── /git/*                 (reverse proxy to labops-git-server when running)
 ├── Background Content & Manifest Sync (merged from sidecars/content-sync)
-└── WSL2 / Docker / Sysbox Bootstrap & Doctor (existing cli/ logic)
+└── WSL2 / Docker / Sysbox Bootstrap & Doctor (existing core/ logic)
 ```
 
 ### Key Architectural Decisions
@@ -48,7 +48,7 @@ labops (single native Go binary / .msi / .exe / Linux package)
 **Goal:** Cut registry pull volume immediately while the current container stack is still active.
 
 - [ ] **1.1 Lazy Per-Track Lab Image Preloading**
-  - Stop pulling all 6 lab images upfront in `StartNativeStack` ([`cli/start.go`](../../cli/start.go)).
+  - Stop pulling all 6 lab images upfront in `StartNativeStack` ([`core/internal/lifecycle/start.go`](../../core/internal/lifecycle/start.go)).
   - Pull only the core control-plane stack on `labops start`, and fetch lab images on demand (or when the user opens a specific track) via `/health/images/pull-labs` or an image-keyed pull endpoint.
 - [ ] **1.2 On-Demand `labops-git-server`**
   - Launch `labops-git-server` only when a Git course/lab requires it instead of on every `labops start`.
@@ -60,6 +60,8 @@ labops (single native Go binary / .msi / .exe / Linux package)
 ### Phase 2 — Make `next-app/` Static-Export Ready
 
 **Goal:** Eliminate the Node.js runtime (`labops-frontend` container) without rewriting any UI components.
+
+**Current implementation status:** client-side data fetching has landed in `next-app/`, and the Go daemon already implements the local-content/user-state APIs. The remaining work is removing the legacy Next.js route handlers, switching `next.config.mjs` from `output: "standalone"` to `output: "export"`, and proving a self-contained `next-app/out` build.
 
 - [ ] **2.1 Audit Next.js Server Dependencies**
   - Currently, the only server-side routes under `next-app/app/api/` are:
@@ -78,20 +80,23 @@ labops (single native Go binary / .msi / .exe / Linux package)
 
 ### Phase 3 — Consolidate `orchestrator/`, `content-sync`, and `proxy/` into Go
 
-**Goal:** Replace 4 of the 5 control-plane containers with a single native Go process managed by `cli/`.
+**Goal:** Replace 4 of the 5 control-plane containers with a single native Go process managed by `core/`.
 
-- [x] **3.1 Merge `sidecars/content-sync` into `cli/`**
-  - Reuse `SyncCourseContent` ([`cli/content.go`](../../cli/content.go)) in a background ticker goroutine (`SYNC_INTERVAL`, default `15m`) started alongside the local daemon.
+**Current implementation status:** `core/internal/server` serves `/api/local-content/*` and `/api/user/*` from the Go daemon. The native Go orchestrator in `core/internal/orchestrator` now implements the full control plane (`/health/*`, `/labs/*`, `/demos/*`, `/schemas/*`, `/ws/terminal`, and `/labs|demos/{id}/proxy/*`) using Docker CLI/WSL2, and Nginx routes all of it to the Go daemon on `host.docker.internal:4000`. The Python orchestrator container and image references have been removed from startup and CI; the `orchestrator/` tree remains only as historical reference.
+
+- [x] **3.1 Merge `sidecars/content-sync` into `core/`**
+  - Reuse the content syncer ([`core/internal/content/syncer.go`](../../core/internal/content/syncer.go)) in a background ticker goroutine (`SYNC_INTERVAL`, default `15m`) started alongside the local daemon.
   - Retire the standalone `labops-content-sync` container image.
-- [ ] **3.2 Port `orchestrator/` HTTP Endpoints to Go**
+- [x] **3.2 Port `orchestrator/` HTTP Endpoints to Go**
+  - Implemented in `core/internal/orchestrator`: session recovery/label lookup, lab/demo lifecycle, exec/inspect/validate, port discovery, image status/pull, schemas, shared-secret auth, provisioning locks, and timeout sweepers.
   - Re-implement the endpoints documented in [`control-plane-contracts.md`](../architecture/control-plane-contracts.md) (from [`orchestrator/app/main.py`](../../orchestrator/app/main.py) and `orchestrator/app/api/`):
     - `GET /health`, `GET /health/images`, `POST /health/images/check`, `POST /health/images/pull-labs`
     - `POST /labs`, `GET /labs`, `DELETE /labs/{id}`, `POST /labs/{id}/exec`, `POST /labs/{id}/inspect`, and task validation endpoints
     - `POST /demos`, `GET /demos`, `DELETE /demos/{id}`, `POST /demos/{id}/exec`, `POST /demos/by_key`
   - Preserve session recovery from container labels (`com.labops.*`), per-key provisioning mutexes, `MAX_CONCURRENT_LABS`, and background timeout sweepers (`LAB_TIMEOUT_MINUTES`, `DEMO_TIMEOUT_MINUTES`).
   - Use the existing host/WSL2 Docker abstraction (`docker` CLI or Docker Engine API over Unix socket / WSL2 pipe) so Windows + WSL2 Sysbox continues to work identically without `--privileged` orchestrator containers.
-- [ ] **3.3 Port WebSocket Terminal Bridge (`/ws/*`) to Go**
-  - Re-implement `orchestrator/app/websocket/terminal.py` using Go WebSockets attached to an interactive `docker exec` PTY session (handling resize events, stdin/stdout streaming, and clean teardown on disconnect).
+- [x] **3.3 Port WebSocket Terminal Bridge (`/ws/*`) to Go**
+  - Implemented in `core/internal/orchestrator/websocket.go`: RFC6455 handshake/frames, first-message shared-secret auth, lab/demo resolution, interactive `docker exec -it` PTY streaming, JSON ping/resize controls, and clean teardown.
 - [ ] **3.4 Embed `next-app/out` & Replace Nginx Proxy**
   - Embed `next-app/out/` into the Go binary using `//go:embed`.
   - Serve static frontend assets at `/`, API/WebSocket handlers at `/api/*`, `/labs/*`, `/demos/*`, `/health/*`, `/ws/*`, and reverse-proxy `/git/*` to `labops-git-server` via Go's `net/http/httputil.NewSingleHostReverseProxy`.

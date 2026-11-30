@@ -32,11 +32,11 @@ service-account*.json
 # Build artifacts & compiled binaries
 *.zip
 worker/*.zip
-cli/labops
-cli/labops.exe
-cli/labops-*
-!cli/labops-windows-amd64.exe
-cli/*.exe
+core/labops
+core/labops.exe
+core/labops-*
+!core/labops-windows-amd64.exe
+core/*.exe
 *.tar
 !orchestrator/lab-images/preloads/*.tar
 *.tar.gz

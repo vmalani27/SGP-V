@@ -227,6 +227,17 @@ def exec_demo(name: str, req: ExecDemoRequest, docker_svc: DockerService = Depen
     return {"exit_code": exit_code, "output": output}
 
 
+@router.post("/{name}/reset", dependencies=[Depends(verify_orchestrator_secret)])
+def reset_demo(name: str, user_id: str = "", docker_svc: DockerService = Depends(get_docker_service)):
+    """Destroy a demo container. Safe no-op if it is already gone."""
+    container_name = _resolve_demo_container_name(name, user_id, docker_svc)
+    try:
+        docker_svc.destroy_lab(container_name)
+    except RuntimeError:
+        pass
+    return {"status": "destroyed"}
+
+
 @router.delete("/{name}", dependencies=[Depends(verify_orchestrator_secret)])
 def destroy_demo(name: str, user_id: str = "", docker_svc: DockerService = Depends(get_docker_service)):
     """Destroy a demo container. Safe no-op if it is already gone."""
@@ -235,6 +246,9 @@ def destroy_demo(name: str, user_id: str = "", docker_svc: DockerService = Depen
         docker_svc.destroy_lab(container_name)
     except RuntimeError:
         pass
+    return {"status": "destroyed"}
+
+
 @router.get("/{name}/ports/{port}", dependencies=[Depends(verify_orchestrator_secret)])
 def check_demo_port(
     name: str,

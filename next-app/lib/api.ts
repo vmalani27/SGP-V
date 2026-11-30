@@ -7,7 +7,7 @@ export const getOrchestratorUrl = () => {
     return process.env.NEXT_PUBLIC_ORCHESTRATOR_URL || '';
   }
   // Server-side internal network route
-  return process.env.INTERNAL_ORCHESTRATOR_URL || process.env.NEXT_PUBLIC_ORCHESTRATOR_URL || 'http://orchestrator:8000';
+  return process.env.INTERNAL_ORCHESTRATOR_URL || process.env.NEXT_PUBLIC_ORCHESTRATOR_URL || 'http://host.docker.internal:4000';
 };
 export const getOrchestratorSecret = () => process.env.NEXT_PUBLIC_ORCHESTRATOR_SECRET || 'local-dev-super-secret';
 
@@ -154,6 +154,18 @@ export interface Enrollment {
   lastAccessed: string;
   status: string;
   percentage?: number;
+}
+
+export interface LabListEntry {
+  session_id: string;
+  lab_id: string;
+  container_name: string;
+  status: string;
+}
+
+export interface LabListResponse {
+  labs: LabListEntry[];
+  active_sessions: number;
 }
 
 export const api = {
@@ -359,14 +371,10 @@ export const api = {
     },
   },
   labs: {
-    list: async () => {
+    list: async (): Promise<LabListEntry[]> => {
       try {
-        return await orchestratorFetch<{
-          session_id: string;
-          lab_id: string;
-          container_name: string;
-          status: string;
-        }[]>('/labs');
+        const data = await orchestratorFetch<LabListResponse | LabListEntry[]>('/labs');
+        return Array.isArray(data) ? data : data.labs ?? [];
       } catch (e) {
         return [];
       }

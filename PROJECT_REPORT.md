@@ -311,7 +311,7 @@ To verify lab tasks without exposing solutions to the student's browser, the orc
 
 3. CODE IMPLEMENTATION EXAMPLES
 
-Example 6.1: Hardware Virtualization Check (cli/doctor.go)
+Example 6.1: Hardware Virtualization Check (core/internal/platform/sys.go)
 The CLI inspects host hardware virtualization flags across different operating systems:
 
 func CheckVirtualization() (bool, error) {

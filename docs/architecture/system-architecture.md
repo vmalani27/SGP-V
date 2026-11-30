@@ -14,7 +14,7 @@ It is structured into three concrete architectural views:
 Before inspecting the architectural views, the following source-level behaviors are verified:
 
 1. **Tag-Based Image Pulls (Digest Metadata Only)**:
-   - In [`cli/update.go`](file:///d:/vanshmalanidata/Document/GitHub/SGP-V/cli/update.go#L95-L108) and [`cli/start.go`](file:///d:/vanshmalanidata/Document/GitHub/SGP-V/cli/start.go#L450-L485), `GetManagedImages` reads `meta.Remote` (e.g. `public.ecr.aws/.../labops-frontend:v0.4.0`) and passes it directly to `docker pull <imageName>`.
+   - In [`core/internal/updater/update.go`](../../core/internal/updater/update.go) and [`core/internal/lifecycle/start.go`](../../core/internal/lifecycle/start.go), `GetManagedImages` reads `meta.Remote` (e.g. `public.ecr.aws/.../labops-frontend:v0.4.0`) and passes it directly to `docker pull <imageName>`.
    - The SHA-256 digest recorded in the manifest (`meta.Digest`) is logged as audit metadata in the release manifest and `images.json`, but the CLI currently executes pulls by **tag name**, not by immutable content digest (`repo@sha256:...`).
 2. **Mutable Gitea Component**:
    - `git-server` references `labops-git-server:latest` with an empty digest string (`"digest": ""`). It is not pinned to channel-specific releases, making it mutable across deployments.
