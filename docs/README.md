@@ -54,6 +54,14 @@ Taking the platform from local development to production.
 |-----|----------------|
 | [Deployment Guide](4-deployment/deployment-guide.md) | Migrating from Vagrant to bare-metal/cloud, scaling the microservices, securing the infrastructure |
 
+## 5. Future Tasks
+Planned architectural improvements and investigations.
+
+| Doc | What it covers |
+|-----|----------------|
+| [Native App Distribution Roadmap](5-future-tasks/native-app-distribution-roadmap.md) | Step-by-step plan to consolidate the control plane into Go, embed static `next-app`, and ship via MSI/EXE & CloudFront |
+| [Sysbox Compatibility Investigation](5-future-tasks/investigate-compatiblity-matrix-linux.md) | Compatibility qualification matrix for Ubuntu, Docker CE, and Sysbox CE |
+
 ## Archive
 Historical documents kept for reference.
 
