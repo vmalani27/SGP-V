@@ -84,7 +84,7 @@ labops (single native Go binary / .msi / .exe / Linux package)
   - Reuse `SyncCourseContent` ([`cli/content.go`](../../cli/content.go)) in a background ticker goroutine (`SYNC_INTERVAL`, default `15m`) started alongside the local daemon.
   - Retire the standalone `labops-content-sync` container image.
 - [ ] **3.2 Port `orchestrator/` HTTP Endpoints to Go**
-  - Re-implement the endpoints from [`orchestrator/app/main.py`](../../orchestrator/app/main.py) and `orchestrator/app/api/`:
+  - Re-implement the endpoints documented in [`control-plane-contracts.md`](../architecture/control-plane-contracts.md) (from [`orchestrator/app/main.py`](../../orchestrator/app/main.py) and `orchestrator/app/api/`):
     - `GET /health`, `GET /health/images`, `POST /health/images/check`, `POST /health/images/pull-labs`
     - `POST /labs`, `GET /labs`, `DELETE /labs/{id}`, `POST /labs/{id}/exec`, `POST /labs/{id}/inspect`, and task validation endpoints
     - `POST /demos`, `GET /demos`, `DELETE /demos/{id}`, `POST /demos/{id}/exec`, `POST /demos/by_key`

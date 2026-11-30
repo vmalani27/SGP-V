@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package platform
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"unsafe"
 )
 
-type MEMORYSTATUSEX struct {
+type memoryStatusEx struct {
 	Length               uint32
 	MemoryLoad           uint32
 	TotalPhys            uint64
@@ -20,7 +20,8 @@ type MEMORYSTATUSEX struct {
 	AvailExtendedVirtual uint64
 }
 
-func getWindowsVirtualization() (bool, error) {
+// GetWindowsVirtualization checks whether hardware virtualization or WSL/Docker is available on Windows.
+func GetWindowsVirtualization() (bool, error) {
 	kernel32 := syscall.NewLazyDLL("kernel32.dll")
 	isProcessorFeaturePresent := kernel32.NewProc("IsProcessorFeaturePresent")
 	ret, _, _ := isProcessorFeaturePresent.Call(21)
@@ -35,10 +36,11 @@ func getWindowsVirtualization() (bool, error) {
 	return false, nil
 }
 
-func getWindowsRAM() (float64, error) {
+// GetWindowsRAM returns total physical system memory in gigabytes (GB) on Windows.
+func GetWindowsRAM() (float64, error) {
 	kernel32 := syscall.NewLazyDLL("kernel32.dll")
 	globalMemoryStatusEx := kernel32.NewProc("GlobalMemoryStatusEx")
-	var memStatus MEMORYSTATUSEX
+	var memStatus memoryStatusEx
 	memStatus.Length = uint32(unsafe.Sizeof(memStatus))
 	ret, _, _ := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&memStatus)))
 	if ret == 0 {
@@ -47,7 +49,8 @@ func getWindowsRAM() (float64, error) {
 	return float64(memStatus.TotalPhys) / (1024 * 1024 * 1024), nil
 }
 
-func getWindowsDisk() (float64, error) {
+// GetWindowsDisk returns free disk space in gigabytes (GB) on C:\ on Windows.
+func GetWindowsDisk() (float64, error) {
 	kernel32 := syscall.NewLazyDLL("kernel32.dll")
 	getDiskFreeSpaceExW := kernel32.NewProc("GetDiskFreeSpaceExW")
 	var freeBytesAvailable, totalNumberOfBytes, totalNumberOfFreeBytes uint64
@@ -67,7 +70,8 @@ func getWindowsDisk() (float64, error) {
 	return float64(freeBytesAvailable) / (1024 * 1024 * 1024), nil
 }
 
-func initWindowsConsole() {
+// InitWindowsConsole configures the Windows stdout console mode to avoid staircasing.
+func InitWindowsConsole() {
 	kernel32 := syscall.NewLazyDLL("kernel32.dll")
 	getConsoleMode := kernel32.NewProc("GetConsoleMode")
 	setConsoleMode := kernel32.NewProc("SetConsoleMode")

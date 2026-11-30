@@ -2,13 +2,15 @@ package main
 
 import (
 	"strings"
+
+	"labops/internal/dockerx"
 )
 
 // RunStatus checks if LabOps services are running and prints clean status info.
 func RunStatus() bool {
 	wslDistro := ""
-	if !IsDockerDaemonRunning() {
-		wslReady, distro := CheckWSLDockerReady()
+	if !dockerx.IsDaemonRunning() {
+		wslReady, distro := dockerx.CheckWSLDockerReady()
 		if wslReady {
 			wslDistro = distro
 		} else {
@@ -33,7 +35,7 @@ func RunStatus() bool {
 
 	anyRunning := false
 	for _, s := range services {
-		out, _, err := RunDockerCmd(wslDistro, "inspect", "--format", "{{.State.Status}}", s.Name)
+		out, _, err := dockerx.RunCmd(wslDistro, "inspect", "--format", "{{.State.Status}}", s.Name)
 		statusStr := strings.TrimSpace(out)
 		if err == nil && statusStr == "running" {
 			anyRunning = true

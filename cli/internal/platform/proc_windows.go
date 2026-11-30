@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package platform
 
 import (
 	"os"
@@ -16,14 +16,16 @@ const (
 	winStillActiveExitCode     uint32 = 259
 )
 
-func setDetachedSysProcAttr(cmd *exec.Cmd) {
+// SetDetachedSysProcAttr configures cmd to run detached without a console window on Windows.
+func SetDetachedSysProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: winDetachedProcess | winCreateNewProcessGroup,
 		HideWindow:    true,
 	}
 }
 
-func isProcessAlive(pid int) bool {
+// IsProcessAlive reports whether a process with the given PID is currently active.
+func IsProcessAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
@@ -40,7 +42,8 @@ func isProcessAlive(pid int) bool {
 	return exitCode == winStillActiveExitCode
 }
 
-func terminateProcess(pid int) error {
+// TerminateProcess stops the process with the given PID and waits briefly for it to exit.
+func TerminateProcess(pid int) error {
 	if pid <= 0 {
 		return nil
 	}
@@ -53,7 +56,7 @@ func terminateProcess(pid int) error {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if !isProcessAlive(pid) {
+		if !IsProcessAlive(pid) {
 			return nil
 		}
 		time.Sleep(100 * time.Millisecond)

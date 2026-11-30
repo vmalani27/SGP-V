@@ -7,10 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+
+	"labops/internal/config"
+	"labops/internal/content"
+	"labops/internal/platform"
 )
 
 type daemonState struct {
@@ -19,36 +22,8 @@ type daemonState struct {
 	StartedAt string `json:"started_at"`
 }
 
-func labopsStateDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(home, ".labops")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	return dir, nil
-}
-
-func daemonPidPath() (string, error) {
-	dir, err := labopsStateDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "daemon.pid"), nil
-}
-
-func daemonLogPath() (string, error) {
-	dir, err := labopsStateDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "daemon.log"), nil
-}
-
 func readDaemonState() (*daemonState, error) {
-	path, err := daemonPidPath()
+	path, err := config.DaemonPidPath()
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +39,7 @@ func readDaemonState() (*daemonState, error) {
 }
 
 func writeDaemonState(st daemonState) error {
-	path, err := daemonPidPath()
+	path, err := config.DaemonPidPath()
 	if err != nil {
 		return err
 	}
@@ -76,7 +51,7 @@ func writeDaemonState(st daemonState) error {
 }
 
 func removeDaemonState() {
-	if path, err := daemonPidPath(); err == nil {
+	if path, err := config.DaemonPidPath(); err == nil {
 		_ = os.Remove(path)
 	}
 }
@@ -86,7 +61,7 @@ func isSyncDaemonRunning() (bool, int) {
 	if err != nil || st.PID <= 0 {
 		return false, 0
 	}
-	if !isProcessAlive(st.PID) {
+	if !platform.IsProcessAlive(st.PID) {
 		removeDaemonState()
 		return false, 0
 	}
@@ -106,7 +81,7 @@ func ensureSyncDaemonRunning(channel string) error {
 		return fmt.Errorf("locate executable: %w", err)
 	}
 
-	logPath, err := daemonLogPath()
+	logPath, err := config.DaemonLogPath()
 	if err != nil {
 		return fmt.Errorf("resolve daemon log path: %w", err)
 	}
@@ -122,16 +97,17 @@ func ensureSyncDaemonRunning(channel string) error {
 	}
 	defer logFile.Close()
 
+	cfg := runtimeConfig()
 	cmd := exec.Command(exe, "_daemon")
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Env = append(
 		os.Environ(),
 		"LABOPS_CHANNEL="+channel,
-		"CDN_URL="+GetContentCDNURL(),
-		"LABOPS_CONTENT_DIR="+GetContentDir(),
+		"CDN_URL="+cfg.CDNURL,
+		"LABOPS_CONTENT_DIR="+config.ContentDir(),
 	)
-	setDetachedSysProcAttr(cmd)
+	platform.SetDetachedSysProcAttr(cmd)
 
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start background sync daemon: %w", err)
@@ -152,7 +128,7 @@ func stopSyncDaemon() (bool, error) {
 		removeDaemonState()
 		return false, nil
 	}
-	err := terminateProcess(pid)
+	err := platform.TerminateProcess(pid)
 	removeDaemonState()
 	return true, err
 }
@@ -170,7 +146,7 @@ func tailLogString(raw string, tailLines int) string {
 }
 
 func readDaemonLogs(tailLines int) string {
-	logPath, err := daemonLogPath()
+	logPath, err := config.DaemonLogPath()
 	if err != nil {
 		return ""
 	}
@@ -185,12 +161,8 @@ func readDaemonLogs(tailLines int) string {
 func RunDaemon() bool {
 	logger := log.New(os.Stdout, "", log.LstdFlags)
 
-	channel := strings.TrimSpace(os.Getenv("LABOPS_CHANNEL"))
-	if channel == "" {
-		channel = defaultChannel
-	}
-	cdnURL := GetContentCDNURL()
-	contentDir := GetContentDir()
+	cfg := runtimeConfig()
+	contentDir := config.ContentDir()
 
 	interval := 15 * time.Minute
 	if raw := strings.TrimSpace(os.Getenv("SYNC_INTERVAL")); raw != "" {
@@ -203,7 +175,7 @@ func RunDaemon() bool {
 
 	_ = writeDaemonState(daemonState{
 		PID:       os.Getpid(),
-		Channel:   channel,
+		Channel:   cfg.Channel,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 	defer removeDaemonState()
@@ -217,7 +189,7 @@ func RunDaemon() bool {
 		close(stopCh)
 	}()
 
-	syncer := NewContentSyncer(cdnURL, channel, contentDir, interval)
+	syncer := content.NewSyncer(cfg.CDNURL, cfg.Channel, contentDir, interval)
 	syncer.RunLoop(stopCh, logger.Printf)
 	return true
 }

@@ -4,16 +4,18 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"labops/internal/config"
+	"labops/internal/content"
 )
 
 func TestSyncCourseContent(t *testing.T) {
-	err := SyncCourseContent("", true)
-	if err != nil {
-		t.Fatalf("SyncCourseContent failed: %v", err)
+	contentDir := config.ContentDir()
+	if err := content.Sync("", "dev", contentDir, true); err != nil {
+		t.Fatalf("content.Sync failed: %v", err)
 	}
 
-	contentDir := GetContentDir()
-	ver := ReadLocalContentVersion()
+	ver := content.ReadLocalVersionFrom(contentDir)
 	if ver == "" {
 		t.Fatalf("expected non-empty content version")
 	}
@@ -27,13 +29,12 @@ func TestSyncCourseContent(t *testing.T) {
 
 func TestSyncCourseContentFromCloudFront(t *testing.T) {
 	cdnURL := "https://d3rqfqpemi0u1s.cloudfront.net"
-	err := SyncCourseContent(cdnURL, true)
-	if err != nil {
-		t.Fatalf("SyncCourseContent from CloudFront failed: %v", err)
+	contentDir := config.ContentDir()
+	if err := content.Sync(cdnURL, "dev", contentDir, true); err != nil {
+		t.Fatalf("content.Sync from CloudFront failed: %v", err)
 	}
 
-	contentDir := GetContentDir()
-	ver := ReadLocalContentVersion()
+	ver := content.ReadLocalVersionFrom(contentDir)
 	if ver == "" {
 		t.Fatalf("expected non-empty content version")
 	}

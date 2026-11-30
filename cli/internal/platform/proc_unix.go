@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package platform
 
 import (
 	"os/exec"
@@ -8,20 +8,23 @@ import (
 	"time"
 )
 
-func setDetachedSysProcAttr(cmd *exec.Cmd) {
+// SetDetachedSysProcAttr configures cmd to start in a new session on Unix.
+func SetDetachedSysProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setsid: true,
 	}
 }
 
-func isProcessAlive(pid int) bool {
+// IsProcessAlive reports whether a process with the given PID is currently active.
+func IsProcessAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
 	return syscall.Kill(pid, 0) == nil
 }
 
-func terminateProcess(pid int) error {
+// TerminateProcess sends SIGTERM to pid, falling back to SIGKILL after a short grace period.
+func TerminateProcess(pid int) error {
 	if pid <= 0 {
 		return nil
 	}
@@ -30,7 +33,7 @@ func terminateProcess(pid int) error {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if !isProcessAlive(pid) {
+		if !IsProcessAlive(pid) {
 			return nil
 		}
 		time.Sleep(100 * time.Millisecond)

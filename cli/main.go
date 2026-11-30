@@ -3,7 +3,23 @@ package main
 import (
 	"os"
 	"strings"
+
+	"labops/internal/config"
 )
+
+var (
+	defaultChannel  = "dev"
+	defaultCDNURL   = ""
+	defaultRegistry = ""
+)
+
+func runtimeConfig() config.Config {
+	var args []string
+	if len(os.Args) > 2 {
+		args = os.Args[2:]
+	}
+	return config.Resolve(defaultChannel, defaultCDNURL, defaultRegistry, args)
+}
 
 // PrintHelp displays CLI usage guidance.
 func PrintHelp() {

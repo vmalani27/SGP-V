@@ -2,13 +2,15 @@ package main
 
 import (
 	"strings"
+
+	"labops/internal/dockerx"
 )
 
-// RunLogs displays troubleshooting logs from active LabOps containers.
+// RunLogs displays troubleshooting logs from active LabOps containers and the content-sync daemon.
 func RunLogs() bool {
 	wslDistro := ""
-	if !IsDockerDaemonRunning() {
-		wslReady, distro := CheckWSLDockerReady()
+	if !dockerx.IsDaemonRunning() {
+		wslReady, distro := dockerx.CheckWSLDockerReady()
 		if wslReady {
 			wslDistro = distro
 		}
@@ -27,7 +29,7 @@ func RunLogs() bool {
 	}
 
 	for _, c := range containers {
-		out, stderr, err := RunDockerCmd(wslDistro, "logs", "--tail", "40", c)
+		out, stderr, err := dockerx.RunCmd(wslDistro, "logs", "--tail", "40", c)
 		if err == nil && (len(out) > 0 || len(stderr) > 0) {
 			foundLogs = true
 			Printf("\n--- Container: %s ---\n", c)

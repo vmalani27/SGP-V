@@ -24,6 +24,7 @@ Understand *why* we are building this and *how* the tools were selected.
 | [Phase 0](1-philosophy/PHASE-0.md) | Product problem definition, kill criteria, test plan, frozen architecture decisions (*read before new work*) |
 | [Architecture & Tools](1-philosophy/architecture-and-tools.md) | Justification for the technology stack (Why Sysbox, Vagrant, Next.js, FastAPI) |
 | [`architecture.md`](architecture.md) | Clean Mermaid architecture diagram (located in root of `docs/`) |
+| [Control-Plane Contracts](architecture/control-plane-contracts.md) | Full HTTP, WebSocket, auth, and local-content/user-state API contracts |
 
 ## 2. Development & Operations
 Guides for building, running, and troubleshooting the platform locally.
