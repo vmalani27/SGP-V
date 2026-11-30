@@ -1,6 +1,6 @@
 import Navbar from '@/components/Navbar';
 
-export default async function CourseLayout({
+export default function CourseLayout({
   children,
 }: {
   children: React.ReactNode;

@@ -252,6 +252,7 @@ export async function readCatalog(): Promise<CourseCatalogEntry[]> {
           title: c.title,
           description: c.description,
           level: c.level,
+          stage: c.stage,
           totalChapters: c.totalChapters ?? (Array.isArray(c.modules) ? c.modules.reduce((acc: number, m: any) => acc + (m.chapters?.length || 0), 0) : 0),
           totalLabs: c.totalLabs ?? (Array.isArray(c.modules) ? c.modules.reduce((acc: number, m: any) => acc + (m.labs?.length || 0), 0) : 0),
           modules: c.modules ?? [],

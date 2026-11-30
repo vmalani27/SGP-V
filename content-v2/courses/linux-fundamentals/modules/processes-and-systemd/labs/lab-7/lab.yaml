@@ -1,0 +1,115 @@
+id: lab-7
+title: Inspecting Processes and Sending Signals
+difficulty: beginner
+estimated_time: 15
+tags:
+  - linux
+  - processes
+  - signals
+  - pid
+environment: centos-basic
+
+objectives:
+  - Locate running processes by name and inspect PIDs
+  - Gracefully stop a worker using SIGTERM so cleanup hooks execute
+  - Force-stop a stuck process using SIGKILL
+
+setup:
+  - command: >-
+      pkill -9 -f graceful-worker 2>/dev/null || true;
+      pkill -9 -f stubborn-worker 2>/dev/null || true;
+      rm -f /tmp/graceful-worker.ckpt /home/student/worker-pids.txt &&
+      cat << 'EOF' > /usr/local/bin/graceful-worker
+      #!/usr/bin/env python3
+      import signal, sys, time
+      def on_term(signum, frame):
+          with open('/tmp/graceful-worker.ckpt', 'w') as f:
+              f.write('GRACEFUL_SHUTDOWN_OK\n')
+          sys.exit(0)
+      signal.signal(signal.SIGTERM, on_term)
+      while True:
+          time.sleep(1)
+      EOF
+      cat << 'EOF' > /usr/local/bin/stubborn-worker
+      #!/usr/bin/env python3
+      import signal, time
+      signal.signal(signal.SIGTERM, signal.SIG_IGN)
+      while True:
+          time.sleep(1)
+      EOF
+      chmod 755 /usr/local/bin/graceful-worker /usr/local/bin/stubborn-worker &&
+      su -s /bin/bash student -c "nohup /usr/local/bin/graceful-worker >/dev/null 2>&1 &" &&
+      su -s /bin/bash student -c "nohup /usr/local/bin/stubborn-worker >/dev/null 2>&1 &"
+
+tasks:
+  - id: sigkill-exit-code
+    summary: Explain exit code 137 on a terminated process or container.
+    prompt: >-
+      A worker process exits with code `137`. Which signal terminated it?
+    type: multiple_choice
+    options:
+      - "SIGKILL (signal 9), calculated as 128 + 9"
+      - "SIGTERM (signal 15), calculated as 128 + 9"
+      - "SIGINT (signal 2), triggered by Ctrl+C"
+      - "SIGHUP (signal 1), triggered on terminal disconnect"
+    validation:
+      expected_answer: "SIGKILL (signal 9), calculated as 128 + 9"
+    error_message: >-
+      Exit code 137 does not correspond to that signal.
+
+  - id: stop-graceful-worker
+    summary: Stop graceful-worker cleanly with SIGTERM so it writes its checkpoint.
+    prompt: >-
+      Find the running `graceful-worker` process and send it a graceful termination
+      signal (`SIGTERM`) so it stops running and writes `/tmp/graceful-worker.ckpt`.
+    type: terminal_action
+    hints:
+      - "Find the PID with `pgrep -f graceful-worker`, then run `kill <PID>` without `-9`."
+    solution:
+      command: "kill $(pgrep -f graceful-worker)"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, os, sys
+        r = subprocess.run(['pgrep', '-f', '/usr/local/bin/graceful-worker'], capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            print('graceful-worker is still running.')
+            sys.exit(0)
+        ckpt = '/tmp/graceful-worker.ckpt'
+        if not os.path.isfile(ckpt) or open(ckpt).read().strip() != 'GRACEFUL_SHUTDOWN_OK':
+            print('Checkpoint missing: process was killed abruptly instead of gracefully.')
+            sys.exit(0)
+        print('RESULT_OK')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      graceful-worker is still running or was killed without executing its SIGTERM handler checkpoint.
+
+  - id: force-kill-stubborn-worker
+    summary: Terminate stubborn-worker using SIGKILL after SIGTERM fails.
+    prompt: >-
+      `stubborn-worker` ignores `SIGTERM`. Confirm its PID, terminate it forcefully,
+      and verify no `stubborn-worker` process remains running.
+    type: terminal_action
+    hints:
+      - "Use the forced kill signal (`-9`) against the PID returned by `pgrep`."
+    solution:
+      command: "kill -9 $(pgrep -f stubborn-worker)"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys
+        r = subprocess.run(['pgrep', '-f', '/usr/local/bin/stubborn-worker'], capture_output=True, text=True)
+        if r.returncode != 0 or not r.stdout.strip():
+            print('RESULT_OK')
+        else:
+            print('stubborn-worker is still running.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      stubborn-worker is still running.
+
+completion:
+  required_tasks: all

@@ -7,7 +7,7 @@ environments).
 These docs are the authoritative reference for the current `SGP-V` project.
 They reflect the modern local-first architecture: a `content-v2/` YAML source of truth,
 an automated CDN distribution pipeline (GitHub Actions -> AWS S3 / CloudFront CDN),
-a lightweight Go background sidecar (`sidecars/content-sync`) or CLI sync,
+background CLI content sync (`cli/`),
 a 100% local-first Next.js `frontend` (persisting user state to `~/.labops/user_state.json`),
 and an `orchestrator` that manages isolated Docker/Sysbox lab containers.
 All user interactions are unified under a single public address (`http://localhost:3000`) via Nginx reverse proxy.
@@ -54,6 +54,14 @@ Taking the platform from local development to production.
 |-----|----------------|
 | [Deployment Guide](4-deployment/deployment-guide.md) | Migrating from Vagrant to bare-metal/cloud, scaling the microservices, securing the infrastructure |
 
+## 5. Future Tasks
+Planned architectural improvements and investigations.
+
+| Doc | What it covers |
+|-----|----------------|
+| [Native App Distribution Roadmap](5-future-tasks/native-app-distribution-roadmap.md) | Step-by-step plan to consolidate the control plane into Go, embed static `next-app`, and ship via MSI/EXE & CloudFront |
+| [Sysbox Compatibility Investigation](5-future-tasks/investigate-compatiblity-matrix-linux.md) | Compatibility qualification matrix for Ubuntu, Docker CE, and Sysbox CE |
+
 ## Archive
 Historical documents kept for reference.
 
@@ -68,7 +76,7 @@ Historical documents kept for reference.
 | Doc | What it covers |
 |-----|----------------|
 | [Root README](../README.md) | System overview, architecture diagram, and service mapping |
-| [Service READMEs](../README.md#architecture--components) | `next-app/` · `orchestrator/` · `cli/` · `proxy/` · `sidecars/` |
+| [Service READMEs](../README.md#architecture--components) | `next-app/` · `orchestrator/` · `cli/` · `proxy/` |
 | [Postman API suite](../postman/README.md) | End-to-end API collection for orchestrator endpoints |
 
 ## Codebase at a glance
@@ -79,7 +87,6 @@ SGP-V/
 ├── next-app/            # Next.js 15 frontend — local-first player, catalog & user state
 ├── orchestrator/        # FastAPI service — lab container lifecycle & WebSocket terminal
 ├── proxy/               # Nginx reverse proxy routing http://localhost:3000
-├── sidecars/            # Background helper daemons (e.g., content-sync from CDN)
 ├── content-v2/          # Canonical course content (Git, Docker, Linux labs)
 ├── scripts/             # Validation and build scripts
 ├── postman/             # Postman test suites

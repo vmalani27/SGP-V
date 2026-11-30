@@ -1,0 +1,148 @@
+id: lab-4
+title: Provisioning Accounts and Least-Privilege sudo
+difficulty: beginner
+estimated_time: 20
+tags:
+  - linux
+  - users
+  - groups
+  - sudo
+environment: centos-basic
+
+objectives:
+  - Provision a deployers group and deployer user account
+  - Append group membership without stripping wheel access
+  - Author and validate a scoped /etc/sudoers.d/ rule
+
+setup:
+  - command: >-
+      userdel -r deployer 2>/dev/null || true;
+      groupdel deployers 2>/dev/null || true;
+      rm -f /etc/sudoers.d/deployer;
+      gpasswd -d student wheel >/dev/null 2>&1 || true;
+      usermod -aG wheel student
+
+tasks:
+  - id: centos-admin-group
+    summary: Identify the default sudo admin group on CentOS Stream.
+    prompt: >-
+      On CentOS Stream and RHEL systems, which default group grants members full
+      `sudo` administrative privileges?
+    type: multiple_choice
+    options:
+      - "wheel"
+      - "sudo"
+      - "admin"
+      - "rooters"
+    validation:
+      expected_answer: "wheel"
+    error_message: >-
+      That is not the default administrative sudo group on CentOS Stream.
+
+  - id: create-deployer-account
+    summary: Create the deployers group and deployer user.
+    prompt: >-
+      Create a group named `deployers` and a user named `deployer` with a home
+      directory, `/bin/bash` login shell, and membership in `deployers`.
+    type: terminal_action
+    hints:
+      - "Create the group first, then provision the user with home directory and shell flags."
+    solution:
+      command: "sudo groupadd deployers && sudo useradd -m -s /bin/bash -G deployers deployer"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, pwd, grp, sys
+        try:
+            u = pwd.getpwnam('deployer')
+        except KeyError:
+            print('User deployer does not exist.')
+            sys.exit(0)
+        if u.pw_shell != '/bin/bash':
+            print(f'Unexpected shell: {u.pw_shell}')
+            sys.exit(0)
+        if not u.pw_dir or u.pw_dir != '/home/deployer':
+            print(f'Unexpected home dir: {u.pw_dir}')
+            sys.exit(0)
+        try:
+            g = grp.getgrnam('deployers')
+        except KeyError:
+            print('Group deployers does not exist.')
+            sys.exit(0)
+        r = subprocess.run(['id', '-Gn', 'deployer'], capture_output=True, text=True)
+        if 'deployers' not in r.stdout.split():
+            print('deployer is not in deployers group.')
+            sys.exit(0)
+        print('RESULT_OK')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      User deployer or group deployers is missing, or deployer lacks /bin/bash or deployers membership.
+
+  - id: append-student-to-deployers
+    summary: Add student to deployers while preserving wheel membership.
+    prompt: >-
+      Add `student` to the `deployers` supplementary group without removing
+      `student` from `wheel`.
+    type: terminal_action
+    hints:
+      - "Make sure you append the group rather than overwriting existing supplementary groups."
+    solution:
+      command: "sudo usermod -aG deployers student"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys
+        r = subprocess.run(['id', '-Gn', 'student'], capture_output=True, text=True)
+        groups = r.stdout.split()
+        if 'deployers' in groups and 'wheel' in groups:
+            print('RESULT_OK')
+        else:
+            print(f'Expected both deployers and wheel in {groups}')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      student must belong to both deployers and wheel.
+
+  - id: configure-scoped-sudoers
+    summary: Grant deployer passwordless sudo only for restarting nginx.
+    prompt: >-
+      Create `/etc/sudoers.d/deployer` with mode `0440` so `deployer` can run
+      `/usr/bin/systemctl restart nginx` without a password (and no other commands),
+      and ensure it passes `visudo` validation.
+    type: terminal_action
+    hints:
+      - "Use `deployer ALL=(root) NOPASSWD: /usr/bin/systemctl restart nginx` and verify with `visudo -cf`."
+    solution:
+      command: >-
+        printf 'deployer ALL=(root) NOPASSWD: /usr/bin/systemctl restart nginx\n' | sudo tee /etc/sudoers.d/deployer >/dev/null &&
+        sudo chmod 0440 /etc/sudoers.d/deployer &&
+        sudo visudo -cf /etc/sudoers.d/deployer
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys
+        chk = subprocess.run(['sudo', '-n', 'visudo', '-cf', '/etc/sudoers.d/deployer'], capture_output=True, text=True)
+        if chk.returncode != 0:
+            print('visudo check failed')
+            sys.exit(0)
+        stat_r = subprocess.run(['sudo', '-n', 'stat', '-c', '%a', '/etc/sudoers.d/deployer'], capture_output=True, text=True)
+        if stat_r.stdout.strip() != '440':
+            print(f'Mode must be 0440, got {stat_r.stdout.strip()}')
+            sys.exit(0)
+        lst = subprocess.run(['sudo', '-n', '-l', '-U', 'deployer'], capture_output=True, text=True)
+        out = lst.stdout
+        if 'NOPASSWD: /usr/bin/systemctl restart nginx' in out and 'ALL' not in [line.strip().split()[-1] for line in out.splitlines() if 'NOPASSWD' in line]:
+            print('RESULT_OK')
+        else:
+            print('Unexpected sudoers privileges for deployer.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      /etc/sudoers.d/deployer is missing, has wrong permissions, failed visudo syntax check, or grants overly broad sudo access.
+
+completion:
+  required_tasks: all

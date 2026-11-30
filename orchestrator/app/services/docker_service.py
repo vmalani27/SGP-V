@@ -19,7 +19,10 @@ IMAGE_ALIASES = {
     "docker-build": "labops-docker-build:latest",
     "docker": "labops-docker:latest",
     "ubuntu": "labops-ubuntu:latest",
+    "centos": "labops-centos:latest",
+    "centos-basic": "labops-centos:latest",
     "linux-basic": "labops-ubuntu:latest",
+    "linux-fundamentals": "labops-centos:latest",
     "docker-basic": "labops-docker:latest",
     "docker-fundamentals": "labops-docker-fundamentals:latest",
     "git": "labops-git-fundamentals:latest",
@@ -34,12 +37,40 @@ def get_canonical_ecr_ref(normalized_image: str) -> str | None:
     tag = IMAGE_TAG
     mapping = {
         "labops-ubuntu:latest": f"{registry}/labops-ubuntu:{tag}",
+        "labops-centos:latest": f"{registry}/labops-centos:{tag}",
         "labops-docker:latest": f"{registry}/labops-docker:{tag}",
         "labops-docker-fundamentals:latest": f"{registry}/labops-docker-fundamentals:{tag}",
         "labops-docker-build:latest": f"{registry}/labops-docker-build:{tag}",
         "labops-git-fundamentals:latest": f"{registry}/labops-git-fundamentals:{tag}",
     }
     return mapping.get(normalized_image)
+
+
+def resolve_image(image: str = "", module_id: str = "", course_id: str = "") -> str:
+    """Resolve the target container image based on explicit image, module, or course."""
+    if image:
+        return IMAGE_ALIASES.get(image, image)
+
+    # Infer from module_id
+    if module_id:
+        if module_id in ("building-images", "docker-build"):
+            return "labops-docker-build:latest"
+        if "git" in module_id:
+            return "labops-git-fundamentals:latest"
+        if "docker" in module_id or "container" in module_id:
+            return "labops-docker-fundamentals:latest"
+
+    # Infer from course_id
+    if course_id:
+        if "linux" in course_id or "centos" in course_id:
+            return "labops-centos:latest"
+        if "git" in course_id:
+            return "labops-git-fundamentals:latest"
+        if "docker" in course_id:
+            return "labops-docker-fundamentals:latest"
+
+    # Default fallback
+    return "labops-docker-fundamentals:latest"
 
 
 def get_runtime_options() -> dict:

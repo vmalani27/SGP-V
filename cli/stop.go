@@ -1,16 +1,17 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 )
 
 // RunStop stops any running LabOps containers and networks natively.
 func RunStop() bool {
-	wslReady, distro := CheckWSLDockerReady()
 	wslDistro := ""
-	if wslReady {
-		wslDistro = distro
+	if !IsDockerDaemonRunning() {
+		wslReady, distro := CheckWSLDockerReady()
+		if wslReady {
+			wslDistro = distro
+		}
 	}
 
 	// Stop Docker stack on host and/or WSL2
@@ -29,12 +30,16 @@ func RunStop() bool {
 		}
 	}
 
-	if !hasContainers && !IsAlreadyHealthy() {
-		fmt.Println("LabOps is not running.")
+	daemonRunning, _ := isSyncDaemonRunning()
+
+	if !hasContainers && !daemonRunning && !IsAlreadyHealthy() {
+		Println("LabOps is not running.")
 		return true
 	}
 
-	fmt.Print("Stopping LabOps... ")
+	Print("Stopping LabOps... ")
+
+	_, _ = stopSyncDaemon()
 
 	stackContainers := []string{"labops-proxy", "labops-frontend", "labops-orchestrator", "labops-git-server", "labops-content-sync"}
 
@@ -63,6 +68,6 @@ func RunStop() bool {
 		_, _, _ = RunDockerCmd(wslDistro, "network", "rm", "labops-net")
 	}
 
-	fmt.Println("done.")
+	Println("done.")
 	return true
 }

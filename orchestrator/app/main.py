@@ -10,7 +10,7 @@ from app.api.health import router as health_router
 from app.api.labs import router as labs_router
 from app.api.demos import router as demos_router
 from app.api.schemas import router as schemas_router
-from app.config import LAB_TIMEOUT_MINUTES, DEMO_TIMEOUT_MINUTES
+from app.config import LAB_TIMEOUT_MINUTES, DEMO_TIMEOUT_MINUTES, IMAGE_CHECK_INTERVAL_SECONDS
 from app.websocket.terminal import router as terminal_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -143,14 +143,38 @@ async def demo_timeout_checker():
                 logger.error(f"Failed to destroy expired demo '{c.name}': {e}")
 
 
+async def image_update_checker():
+    """Periodically compare local Docker images against the CDN release manifest."""
+    from app.services.image_update_service import get_image_update_service
+
+    update_svc = get_image_update_service()
+    await asyncio.sleep(5)
+    while True:
+        try:
+            report = await asyncio.to_thread(update_svc.check_for_updates, False)
+            if report.get("has_update"):
+                logger.info(
+                    "Upstream image updates detected (channel=%s, release=%s, outdated=%s, missing=%s)",
+                    report.get("channel"),
+                    report.get("release_version"),
+                    report.get("outdated_count"),
+                    report.get("missing_count"),
+                )
+        except Exception as exc:
+            logger.warning("Periodic image update check failed: %s", exc)
+        await asyncio.sleep(max(60, IMAGE_CHECK_INTERVAL_SECONDS))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     recover_sessions()
     task = asyncio.create_task(lab_timeout_checker())
     demo_task = asyncio.create_task(demo_timeout_checker())
+    image_task = asyncio.create_task(image_update_checker())
     yield
     task.cancel()
     demo_task.cancel()
+    image_task.cancel()
 
 
 app = FastAPI(title="SGP Orchestrator", version="0.1.0", lifespan=lifespan)

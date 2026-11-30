@@ -1,0 +1,25 @@
+id: linux-fundamentals
+title: Linux Fundamentals
+description: Filesystem navigation, permissions, processes, systemd, CentOS packages, and networking.
+level: beginner
+stage: Foundations
+prerequisites:
+  - Basic computer literacy (files, folders, and typing commands)
+  - No prior Linux or DevOps experience required
+environment:
+  - CentOS Stream 9
+keyTakeaways:
+  - Navigate the Linux Filesystem Hierarchy Standard and inspect logs and configs confidently
+  - Control standard streams, pipes, exit codes, and CLI text-processing tools
+  - Manage users, groups, least-privilege sudo, file ownership, and POSIX permissions
+  - Trace processes and signals, operate systemd services, and diagnose networking and storage issues
+quickLinks:
+  - label: CentOS Stream Docs
+    href: https://docs.centos.org/
+  - label: Linux man-pages
+    href: https://man7.org/linux/man-pages/
+modules:
+  - shell-and-filesystem
+  - users-and-permissions
+  - processes-and-systemd
+  - packages-storage-networking

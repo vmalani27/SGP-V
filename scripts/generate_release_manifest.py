@@ -59,10 +59,6 @@ def generate_release_manifest(
                 "remote": f"{registry_base}/labops-orchestrator:{tag}",
                 "digest": "",
             },
-            "content-sync": {
-                "remote": f"{registry_base}/labops-content-sync:{tag}",
-                "digest": "",
-            },
             "proxy": {
                 "remote": f"{registry_base}/labops-proxy:{tag}",
                 "digest": "",
@@ -75,6 +71,11 @@ def generate_release_manifest(
                 "remote": f"{registry_base}/labops-ubuntu:{tag}",
                 "digest": "",
                 "alias": "labops-ubuntu:latest",
+            },
+            "labops-centos": {
+                "remote": f"{registry_base}/labops-centos:{tag}",
+                "digest": "",
+                "alias": "labops-centos:latest",
             },
             "labops-docker": {
                 "remote": f"{registry_base}/labops-docker:{tag}",

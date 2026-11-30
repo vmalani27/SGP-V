@@ -130,6 +130,7 @@ def build_catalog(content_dir: Path, version: str) -> dict:
             "title": cdata.get("title", course_id),
             "description": cdata.get("description", ""),
             "level": cdata.get("level", "beginner"),
+            "stage": cdata.get("stage", ""),
             "prerequisites": cdata.get("prerequisites", []),
             "environment": cdata.get("environment", []),
             "keyTakeaways": cdata.get("keyTakeaways", []),

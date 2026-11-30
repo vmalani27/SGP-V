@@ -9,12 +9,12 @@ export interface RoadmapNode {
 
 export const roadmapNodes: RoadmapNode[] = [
   {
-    id: 'linux-basics',
-    slug: 'linux-basics',
+    id: 'linux-fundamentals',
+    slug: 'linux-fundamentals',
     title: 'Linux Fundamentals',
     stage: 'Foundations',
-    status: 'unreleased',
-    progress: { completed: 0, total: 8 },
+    status: 'available',
+    progress: { completed: 0, total: 12 },
   },
   {
     id: 'git-fundamentals',
@@ -22,7 +22,7 @@ export const roadmapNodes: RoadmapNode[] = [
     title: 'Git Fundamentals',
     stage: 'Foundations',
     status: 'available',
-    progress: { completed: 0, total: 6 },
+    progress: { completed: 0, total: 12 },
   },
   {
     id: 'docker-mastery',
@@ -30,7 +30,7 @@ export const roadmapNodes: RoadmapNode[] = [
     title: 'Docker Containers & Images',
     stage: 'Runtimes & Networks',
     status: 'available',
-    progress: { completed: 0, total: 29 },
+    progress: { completed: 0, total: 15 },
   },
   {
     id: 'kubernetes-fundamentals',

@@ -27,6 +27,7 @@ pull_or_build() {
 }
 
 pull_or_build "$REGISTRY/labops-lab-ubuntu:$TAG" "labops-ubuntu:latest" "Dockerfile.ubuntu"
+pull_or_build "$REGISTRY/labops-lab-centos:$TAG" "labops-centos:latest" "Dockerfile.centos"
 pull_or_build "$REGISTRY/labops-lab-docker:$TAG" "labops-docker:latest" "Dockerfile.docker"
 pull_or_build "$REGISTRY/labops-lab-docker-fundamentals:$TAG" "labops-docker-fundamentals:latest" "Dockerfile.docker-fundamentals"
 pull_or_build "$REGISTRY/labops-lab-docker-build:$TAG" "labops-docker-build:latest" "Dockerfile.docker-build"

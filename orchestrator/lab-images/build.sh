@@ -31,6 +31,8 @@ docker pull nginx:alpine
 docker save nginx:alpine -o preloads/nginx.tar
 echo "Building base ubuntu..."
 build_and_push "labops-ubuntu:latest" "labops-ubuntu:$TAG" "Dockerfile.ubuntu"
+echo "Building base centos..."
+build_and_push "labops-centos:latest" "labops-centos:$TAG" "Dockerfile.centos"
 echo "Building docker base..."
 build_and_push "labops-docker:latest" "labops-docker:$TAG" "Dockerfile.docker"
 echo "Building docker fundamentals..."

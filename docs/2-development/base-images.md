@@ -21,6 +21,7 @@ published image cannot be pulled.
 | Image Dockerfile | Base image and tag | Notes |
 |---|---|---|
 | `Dockerfile.ubuntu` | `ubuntu:22.04` | Base Ubuntu lab image. |
+| `Dockerfile.centos` | `quay.io/centos/centos:stream9` | Base CentOS Stream 9 lab image (`linux-fundamentals`). |
 | `Dockerfile.docker` | `labops-ubuntu:latest` | Default `BASE_IMAGE`; adds Docker Engine. |
 | `Dockerfile.docker-fundamentals` | `labops-ubuntu:latest` | Default `BASE_IMAGE`; adds Docker Engine and module fixtures. |
 | `Dockerfile.docker-build` | `labops-docker:latest` | Default `BASE_IMAGE`; adds build-course fixtures and Node.js. |

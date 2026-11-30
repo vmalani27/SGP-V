@@ -1,0 +1,99 @@
+id: lab-6
+title: Debugging PATH and Persistent Environment Config
+difficulty: beginner
+estimated_time: 15
+tags:
+  - linux
+  - environment
+  - path
+  - bashrc
+environment: centos-basic
+
+objectives:
+  - Export APP_ENV persistently for child processes and new shells
+  - Append /opt/ops-cli/bin to PATH persistently in ~/.bashrc
+  - Verify command resolution and exit code 127 behavior
+
+setup:
+  - command: >-
+      mkdir -p /opt/ops-cli/bin &&
+      cat << 'EOF' > /opt/ops-cli/bin/opsctl
+      #!/usr/bin/env bash
+      echo "opsctl: env=${APP_ENV:-unset}"
+      EOF
+      chmod 755 /opt/ops-cli/bin/opsctl &&
+      sed -i '/APP_ENV=/d;/\/opt\/ops-cli\/bin/d' /home/student/.bashrc &&
+      chown student:student /home/student/.bashrc &&
+      rm -f /home/student/ops-output.txt
+
+tasks:
+  - id: export-vs-local
+    summary: Identify why an unexported variable is invisible to Python or bash scripts.
+    prompt: >-
+      You run `DB_HOST=10.0.0.5` without `export` and then launch a Python script
+      that reads `os.environ["DB_HOST"]`. Why does the script fail with `KeyError`?
+    type: multiple_choice
+    options:
+      - "Variables assigned without export stay local to the current shell and are not passed to child processes."
+      - "Bash only exports variables whose names are lowercase."
+      - "Python ignores shell variables unless they are written to /etc/os-release."
+      - "Unexported variables are automatically deleted after 5 seconds."
+    validation:
+      expected_answer: "Variables assigned without export stay local to the current shell and are not passed to child processes."
+    error_message: >-
+      That does not explain the difference between shell-local variables and exported environment variables.
+
+  - id: persist-app-env
+    summary: Export APP_ENV=staging persistently in ~/.bashrc.
+    prompt: >-
+      Configure `~/.bashrc` so `APP_ENV` is exported with the value `staging`
+      for new interactive bash sessions.
+    type: terminal_action
+    hints:
+      - "Add an `export APP_ENV=staging` line to `~/.bashrc` and test it inside a fresh `bash -ic` subshell."
+    solution:
+      command: "echo 'export APP_ENV=staging' >> ~/.bashrc && source ~/.bashrc"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys
+        r = subprocess.run(['bash', '-ic', 'printenv APP_ENV'], capture_output=True, text=True)
+        if r.stdout.strip() == 'staging':
+            print('RESULT_OK')
+        else:
+            print(f'Expected staging in fresh shell, got: {r.stdout.strip()!r}')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      A fresh interactive bash shell does not see APP_ENV=staging exported.
+
+  - id: persist-opsctl-path
+    summary: Add /opt/ops-cli/bin to PATH in ~/.bashrc and run opsctl.
+    prompt: >-
+      Add `/opt/ops-cli/bin` to `PATH` persistently in `~/.bashrc`, then run
+      `opsctl` by name (without a directory prefix) and save its output to `~/ops-output.txt`.
+    type: terminal_action
+    hints:
+      - "Append `export PATH=\"$PATH:/opt/ops-cli/bin\"` to `~/.bashrc`, reload with `source ~/.bashrc`, then run `opsctl`."
+    solution:
+      command: "echo 'export PATH=\"$PATH:/opt/ops-cli/bin\"' >> ~/.bashrc && source ~/.bashrc && opsctl > ~/ops-output.txt"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, os, sys
+        r = subprocess.run(['bash', '-ic', 'command -v opsctl && opsctl'], capture_output=True, text=True)
+        lines = [l.strip() for l in r.stdout.splitlines() if l.strip()]
+        out_p = os.path.expanduser('~/ops-output.txt')
+        if lines == ['/opt/ops-cli/bin/opsctl', 'opsctl: env=staging'] and os.path.isfile(out_p) and open(out_p).read().strip() == 'opsctl: env=staging':
+            print('RESULT_OK')
+        else:
+            print('opsctl not resolved in fresh shell or ~/ops-output.txt mismatch.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      opsctl is not resolvable via PATH in a new interactive shell, or ~/ops-output.txt does not contain 'opsctl: env=staging'.
+
+completion:
+  required_tasks: all

@@ -30,6 +30,8 @@ if errorlevel 1 goto :failed
 
 call :build_and_push "labops-ubuntu:latest" "labops-ubuntu:%TAG%" "Dockerfile.ubuntu"
 if errorlevel 1 goto :failed
+call :build_and_push "labops-centos:latest" "labops-centos:%TAG%" "Dockerfile.centos"
+if errorlevel 1 goto :failed
 call :build_and_push "labops-docker:latest" "labops-docker:%TAG%" "Dockerfile.docker"
 if errorlevel 1 goto :failed
 call :build_and_push "labops-docker-fundamentals:latest" "labops-docker-fundamentals:%TAG%" "Dockerfile.docker-fundamentals"

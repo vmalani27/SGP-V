@@ -1,0 +1,172 @@
+id: lab-12
+title: Fixing Socket Bindings and Local Host Resolution
+difficulty: intermediate
+estimated_time: 20
+tags:
+  - linux
+  - networking
+  - sockets
+  - dns
+environment: centos-basic
+
+objectives:
+  - Inspect listening TCP sockets with ss
+  - Rebind a systemd web service from 127.0.0.1 to 0.0.0.0
+  - Configure /etc/hosts resolution and verify HTTP reachability
+
+setup:
+  - command: >-
+      systemctl stop web-app 2>/dev/null || true;
+      rm -rf /opt/web-app /home/student/bound-address.txt &&
+      mkdir -p /opt/web-app &&
+      cat << 'EOF' > /opt/web-app/app.py
+      import argparse
+      import http.server
+      import socketserver
+
+      parser = argparse.ArgumentParser()
+      parser.add_argument("--bind", default="127.0.0.1")
+      parser.add_argument("--port", type=int, default=8080)
+      args = parser.parse_args()
+
+      class Handler(http.server.BaseHTTPRequestHandler):
+          def do_GET(self):
+              body = b"WEB_APP_READY\n"
+              self.send_response(200)
+              self.send_header("Content-Type", "text/plain")
+              self.send_header("Content-Length", str(len(body)))
+              self.end_headers()
+              self.wfile.write(body)
+          def log_message(self, format, *args):
+              pass
+
+      socketserver.TCPServer.allow_reuse_address = True
+      with socketserver.TCPServer((args.bind, args.port), Handler) as httpd:
+          httpd.serve_forever()
+      EOF
+      chown -R student:student /opt/web-app &&
+      cat << 'EOF' > /etc/systemd/system/web-app.service
+      [Unit]
+      Description=Web App Service
+      After=network.target
+
+      [Service]
+      Type=simple
+      User=student
+      WorkingDirectory=/opt/web-app
+      ExecStart=/usr/bin/python3 /opt/web-app/app.py --bind 127.0.0.1 --port 8080
+      Restart=on-failure
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      sed -i '/metrics\.internal/d' /etc/hosts &&
+      systemctl daemon-reload &&
+      systemctl enable --now web-app
+
+tasks:
+  - id: loopback-vs-wildcard
+    summary: Explain why 127.0.0.1 blocks external or container-forwarded traffic.
+    prompt: >-
+      A server listens on `127.0.0.1:8080`. Why does `curl http://localhost:8080`
+      succeed locally on the host while requests sent to the host's `eth0` IP fail?
+    type: multiple_choice
+    options:
+      - "127.0.0.1 binds only to the local loopback interface, whereas 0.0.0.0 listens on all interfaces."
+      - "Port 8080 is reserved exclusively for root processes on eth0."
+      - "Linux blocks all HTTP traffic unless /etc/hosts contains the client's IP."
+      - "ss -tlnp disables incoming connections on eth0 while running."
+    validation:
+      expected_answer: "127.0.0.1 binds only to the local loopback interface, whereas 0.0.0.0 listens on all interfaces."
+    error_message: >-
+      That does not explain the difference between 127.0.0.1 and 0.0.0.0 socket bindings.
+
+  - id: inspect-initial-socket
+    summary: Record the initial local address and port bound by web-app on port 8080.
+    prompt: >-
+      Inspect listening TCP sockets to find the address and port currently bound
+      by `web-app` (`127.0.0.1:8080`) and write that `address:port` string to `~/bound-address.txt`.
+    type: terminal_action
+    hints:
+      - "Run `ss -tlnp` and look at the Local Address:Port column for port `8080`."
+    solution:
+      command: "ss -tln | awk '$4 ~ /:8080$/ {print $4}' > ~/bound-address.txt"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        p = os.path.expanduser('~/bound-address.txt')
+        if not os.path.isfile(p):
+            print('Missing ~/bound-address.txt')
+            sys.exit(0)
+        if open(p).read().strip() == '127.0.0.1:8080':
+            print('RESULT_OK')
+        else:
+            print('Unexpected bound address recorded.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/bound-address.txt is missing or does not contain 127.0.0.1:8080.
+
+  - id: rebind-to-all-interfaces
+    summary: Update web-app.service to bind 0.0.0.0:8080 and restart the service.
+    prompt: >-
+      Update `/etc/systemd/system/web-app.service` so `web-app` binds to `0.0.0.0`
+      on port `8080`, reload `systemd`, and restart `web-app` so port `8080` listens on all interfaces.
+    type: port_check
+    hints:
+      - "Change `--bind 127.0.0.1` to `--bind 0.0.0.0` in `/etc/systemd/system/web-app.service`, then run `daemon-reload` and `restart`."
+    solution:
+      command: "sudo sed -i 's/--bind 127.0.0.1/--bind 0.0.0.0/' /etc/systemd/system/web-app.service && sudo systemctl daemon-reload && sudo systemctl restart web-app"
+    validation:
+      port: 8080
+      command: |-
+        python3 -c "
+        import subprocess, sys
+        ss = subprocess.run(['ss', '-tln'], capture_output=True, text=True).stdout
+        if any('0.0.0.0:8080' in line or '*:8080' in line for line in ss.splitlines()):
+            print('RESULT_OK')
+        else:
+            print('Port 8080 is not listening on 0.0.0.0.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      web-app is not listening on 0.0.0.0:8080.
+
+  - id: configure-hosts-entry
+    summary: Map metrics.internal to 127.0.0.1 in /etc/hosts and verify HTTP output.
+    prompt: >-
+      Configure `/etc/hosts` so `metrics.internal` resolves to `127.0.0.1`, and
+      confirm that `http://metrics.internal:8080` returns `WEB_APP_READY`.
+    type: terminal_action
+    hints:
+      - "Append `127.0.0.1 metrics.internal` to `/etc/hosts`, then test with `getent hosts` and `curl`."
+    solution:
+      command: "echo '127.0.0.1 metrics.internal' | sudo tee -a /etc/hosts >/dev/null"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, urllib.request, sys
+        g = subprocess.run(['getent', 'hosts', 'metrics.internal'], capture_output=True, text=True)
+        if g.returncode != 0 or '127.0.0.1' not in g.stdout:
+            print('metrics.internal does not resolve to 127.0.0.1.')
+            sys.exit(0)
+        try:
+            body = urllib.request.urlopen('http://metrics.internal:8080', timeout=3).read().decode().strip()
+        except Exception as exc:
+            print(f'HTTP request failed: {exc}')
+            sys.exit(0)
+        if body == 'WEB_APP_READY':
+            print('RESULT_OK')
+        else:
+            print(f'Unexpected response: {body}')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      metrics.internal does not resolve to 127.0.0.1 or http://metrics.internal:8080 failed to return WEB_APP_READY.
+
+completion:
+  required_tasks: all

@@ -2,6 +2,7 @@ id: git-fundamentals
 title: Git Fundamentals
 description: From your first commit to advanced branching strategies and CI/CD integration.
 level: beginner
+stage: Foundations
 prerequisites:
   - Basic command-line usage (navigate directories, edit files)
   - A text editor of your choice (or Git's built-in editor)

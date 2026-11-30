@@ -153,8 +153,8 @@ func EnsureWSL2Provisioned(wslDistro string) bool {
 		return true
 	}
 
-	fmt.Printf("\n[Bootstrap] Auto-provisioning WSL2 (%s) with Docker CE & Sysbox runtime...\n", wslDistro)
-	fmt.Println("This initial setup may take 1-2 minutes. Please wait...")
+	Printf("\n[Bootstrap] Auto-provisioning WSL2 (%s) with Docker CE & Sysbox runtime...\n", wslDistro)
+	Println("This initial setup may take 1-2 minutes. Please wait...")
 
 	script := `set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -228,11 +228,11 @@ systemctl enable --now docker 2>/dev/null || service docker start 2>/dev/null ||
 	cmd.Stderr = os.Stderr
 	err := cmd.Run()
 	if err != nil {
-		fmt.Printf("Warning: WSL2 auto-bootstrap encountered an issue: %v\n", err)
+		Printf("Warning: WSL2 auto-bootstrap encountered an issue: %v\n", err)
 		return false
 	}
 
-	fmt.Println("WSL2 environment auto-provisioned successfully!")
+	Println("WSL2 environment auto-provisioned successfully!")
 	return true
 }
 
@@ -257,8 +257,8 @@ func EnsureNativeLinuxProvisioned() bool {
 		return true
 	}
 
-	fmt.Println("\n[Bootstrap] Auto-provisioning Native Linux with Docker CE & Sysbox runtime...")
-	fmt.Println("This initial setup may take 1-2 minutes. Please wait...")
+	Println("\n[Bootstrap] Auto-provisioning Native Linux with Docker CE & Sysbox runtime...")
+	Println("This initial setup may take 1-2 minutes. Please wait...")
 
 	script := `set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -334,11 +334,11 @@ $SUDO systemctl enable --now docker 2>/dev/null || $SUDO service docker start 2>
 	cmd.Stderr = os.Stderr
 	err := cmd.Run()
 	if err != nil {
-		fmt.Printf("Warning: Native Linux auto-bootstrap encountered an issue: %v\n", err)
+		Printf("Warning: Native Linux auto-bootstrap encountered an issue: %v\n", err)
 		return false
 	}
 
-	fmt.Println("Native Linux environment auto-provisioned successfully!")
+	Println("Native Linux environment auto-provisioned successfully!")
 	return true
 }
 
@@ -445,60 +445,64 @@ func cleanStaleContainers(wslDistro string) {
 	_, _, _ = RunDockerCmd(wslDistro, args...)
 }
 
+// EnsureImageSynced verifies that a managed image exists locally and matches the expected upstream digest.
+// If missing or drifted from the upstream manifest digest, it pulls the updated image and updates remote/alias tags.
+func EnsureImageSynced(wslDistro string, img managedImage, silent bool) (ok bool, updated bool) {
+	expectedDigest := normalizeDigest(img.Digest)
+	exists, drifted := hasImageDrift(wslDistro, img.Remote, expectedDigest)
+	displayName := img.Name
+	if displayName == "" {
+		displayName = img.Remote
+	}
+	if !exists || drifted {
+		if !silent {
+			if drifted {
+				Printf("  -> Updating %s...\n", displayName)
+			} else {
+				Printf("  -> Downloading %s...\n", displayName)
+			}
+		}
+		if !pullImageWithDigest(wslDistro, img.Remote, expectedDigest, silent) {
+			if !silent {
+				Printf("  Error: failed to pull %s\n", displayName)
+			}
+			return false, false
+		}
+		updated = true
+	}
+
+	tagUpdated, tagErr := syncImageTags(wslDistro, img.Remote, img.Tags, silent)
+	if tagErr != nil {
+		if !silent {
+			Printf("  Warning: %v\n", tagErr)
+		}
+		return false, updated
+	}
+	if tagUpdated {
+		updated = true
+	}
+	return true, updated
+}
+
 // EnsureImagePresent checks if a Docker image is cached locally. If missing, it pulls the image.
 // If silent is true, output is suppressed so background pre-warming does not interfere with the user's terminal.
 func EnsureImagePresent(wslDistro string, imageName string, silent bool, tags ...string) bool {
-	_, _, inspectErr := RunDockerCmd(wslDistro, "image", "inspect", imageName)
-	if inspectErr != nil {
-		if !silent {
-			fmt.Printf("  -> Pre-fetching image (%s)...\n", imageName)
-		}
-		maxRetries := 3
-		var pullErr error
-		for attempt := 1; attempt <= maxRetries; attempt++ {
-			var cmd *exec.Cmd
-			if wslDistro != "" && wslDistro != "native" {
-				cmd = exec.Command("wsl.exe", "-d", wslDistro, "docker", "pull", imageName)
-			} else {
-				cmd = exec.Command("docker", "pull", imageName)
-			}
-			if !silent {
-				cmd.Stdout = os.Stdout
-				cmd.Stderr = os.Stderr
-			}
-			pullErr = cmd.Run()
-			if pullErr == nil {
-				break
-			}
-			if attempt < maxRetries {
-				backoff := time.Duration(attempt*4) * time.Second
-				if !silent {
-					fmt.Printf("  Warning: pull failed for %s, retrying in %v...\n", imageName, backoff)
-				}
-				time.Sleep(backoff)
-			}
-		}
-		if pullErr != nil {
-			if !silent {
-				fmt.Printf("  Error: failed to pull %s after %d attempts: %v\n", imageName, maxRetries, pullErr)
-			}
-			return false
-		}
-	}
+	ok, _ := EnsureImageSynced(wslDistro, managedImage{
+		Remote: imageName,
+		Tags:   tags,
+	}, silent)
+	return ok
+}
 
-	for _, tag := range tags {
-		if tag == "" {
-			continue
-		}
-		_, _, tagErr := RunDockerCmd(wslDistro, "image", "inspect", tag)
-		if tagErr != nil {
-			if !silent {
-				fmt.Printf("  -> Tagging %s as %s...\n", imageName, tag)
-			}
-			_, _, _ = RunDockerCmd(wslDistro, "image", "tag", imageName, tag)
+func categorizeManagedImages(all []managedImage) (stack []managedImage, lab []managedImage) {
+	for _, img := range all {
+		if len(img.Tags) > 0 {
+			lab = append(lab, img)
+		} else {
+			stack = append(stack, img)
 		}
 	}
-	return true
+	return stack, lab
 }
 
 // categorizeImages splits managed images into core application stack images vs course lab environment images.
@@ -507,49 +511,181 @@ func categorizeImages(channel string) (stack []managedImage, lab []managedImage,
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, img := range all {
-		if len(img.Tags) > 0 {
-			lab = append(lab, img)
-		} else {
-			stack = append(stack, img)
-		}
-	}
+	stack, lab = categorizeManagedImages(all)
 	return stack, lab, nil
 }
 
 // PreloadImages pulls and tags images sequentially with backoff retry to avoid ECR rate limiting.
-func PreloadImages(wslDistro string, images []managedImage, silent bool) {
+func PreloadImages(wslDistro string, images []managedImage, silent bool) (allOK bool, anyUpdated bool) {
+	allOK = true
 	for _, img := range images {
-		EnsureImagePresent(wslDistro, img.Remote, silent, img.Tags...)
+		ok, updated := EnsureImageSynced(wslDistro, img, silent)
+		if !ok {
+			allOK = false
+		}
+		if updated {
+			anyUpdated = true
+		}
 	}
+	return allOK, anyUpdated
+}
+
+func countPendingImageUpdates(wslDistro string, images []managedImage) (drifted int, missing int) {
+	for _, img := range images {
+		exists, isDrifted := hasImageDrift(wslDistro, img.Remote, normalizeDigest(img.Digest))
+		if !exists {
+			missing++
+		} else if isDrifted {
+			drifted++
+		}
+	}
+	return drifted, missing
+}
+
+func syncManagedImagesOnStart(wslDistro string, manifest *ReleaseManifest, stackImages []managedImage, labImages []managedImage) (allOK bool, anyUpdated bool) {
+	allImages := append(append([]managedImage{}, stackImages...), labImages...)
+	drifted, missing := countPendingImageUpdates(wslDistro, allImages)
+	totalPending := drifted + missing
+
+	if totalPending > 0 {
+		versionSuffix := ""
+		if manifest != nil && manifest.Version != "" {
+			versionSuffix = fmt.Sprintf(" (%s)", manifest.Version)
+		}
+		if drifted > 0 {
+			Printf("New update detected%s: %d image(s) out of date. Updating...\n", versionSuffix, totalPending)
+		} else {
+			Printf("Downloading %d required container image(s)%s...\n", totalPending, versionSuffix)
+		}
+		Println("--------------------------------------------------")
+	}
+
+	stackOK, stackUpdated := PreloadImages(wslDistro, stackImages, false)
+	labOK, labUpdated := PreloadImages(wslDistro, labImages, false)
+	allOK = stackOK && labOK
+	anyUpdated = stackUpdated || labUpdated
+
+	if totalPending > 0 {
+		Println("--------------------------------------------------")
+		if allOK {
+			if drifted > 0 {
+				Println("Update complete. Launching LabOps...")
+			} else {
+				Println("Images ready. Launching LabOps...")
+			}
+		} else {
+			Println("Warning: Some images could not be updated. Continuing startup...")
+		}
+	}
+
+	return allOK, anyUpdated
+}
+
+// isWSLEnvironment checks if the execution is running inside Windows Subsystem for Linux (WSL).
+func isWSLEnvironment() bool {
+	if runtime.GOOS == "windows" {
+		return false
+	}
+	data, err := os.ReadFile("/proc/version")
+	if err == nil {
+		lower := strings.ToLower(string(data))
+		if strings.Contains(lower, "microsoft") || strings.Contains(lower, "wsl") {
+			return true
+		}
+	}
+	return false
+}
+
+// isSysboxAvailable checks if sysbox-runc is available and functional.
+func isSysboxAvailable(wslDistro string) bool {
+	if runtime.GOOS == "windows" && wslDistro != "" && wslDistro != "native" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "wsl.exe", "-d", wslDistro, "sh", "-c", "[ -x /usr/bin/sysbox-runc ] && [ $(grep -i 'seccomp_filters' /proc/1/status 2>/dev/null | awk '{print $2}') -eq 0 ]")
+		return cmd.Run() == nil
+	}
+
+	// If in WSL, verify PID 1 does not have conflicting seccomp filters (e.g. mirrored networking)
+	if isWSLEnvironment() {
+		statusData, err := os.ReadFile("/proc/1/status")
+		if err == nil {
+			for _, line := range strings.Split(string(statusData), "\n") {
+				if strings.HasPrefix(strings.ToLower(line), "seccomp_filters:") {
+					parts := strings.Fields(line)
+					if len(parts) >= 2 && parts[1] != "0" {
+						// Conflicting seccomp listener detected (e.g. WSL2 mirrored networking)
+						return false
+					}
+				}
+			}
+		}
+	}
+
+	// Check if sysbox-runc binary exists
+	if _, err := exec.LookPath("sysbox-runc"); err != nil {
+		if _, err := os.Stat("/usr/bin/sysbox-runc"); err != nil {
+			return false
+		}
+	}
+
+	// Check if Docker daemon has sysbox-runc registered in its runtimes
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "info", "--format", "{{.Runtimes}}")
+	if out, err := cmd.Output(); err == nil && strings.Contains(string(out), "sysbox-runc") {
+		return true
+	}
+
+	return false
 }
 
 // StartNativeStack manages the container stack natively without docker-compose.
 func StartNativeStack(wslDistro string) bool {
-	modeName := "Docker Desktop / Local Mode"
-	if wslDistro != "" && wslDistro != "native" {
-		modeName = fmt.Sprintf("Native WSL2 Mode (%s)", wslDistro)
+	inWSL := isWSLEnvironment()
+	sysboxReady := isSysboxAvailable(wslDistro)
+
+	var modeName, runtimeMode string
+	if sysboxReady {
+		runtimeMode = "sysbox"
+		if inWSL {
+			modeName = "WSL2 Native Mode (Sysbox Runtime, Unprivileged)"
+		} else if wslDistro != "" && wslDistro != "native" {
+			modeName = fmt.Sprintf("WSL2 Mode (%s, Sysbox Runtime)", wslDistro)
+		} else {
+			modeName = "Native Linux Mode (Sysbox Runtime)"
+		}
+	} else if inWSL || (wslDistro != "" && wslDistro != "native") {
+		runtimeMode = "privileged"
+		if wslDistro != "" && wslDistro != "native" {
+			modeName = fmt.Sprintf("WSL2 Mode (%s, Privileged Fallback)", wslDistro)
+		} else {
+			modeName = "WSL2 Native Mode (Standard runc / Privileged Fallback)"
+		}
+	} else {
+		runtimeMode = "privileged"
+		modeName = "Docker Desktop / Local Mode (Privileged)"
 	}
 
-	fmt.Printf("\nStarting LabOps in %s...\n", modeName)
-	fmt.Println("--------------------------------------------------")
+	Printf("\nStarting LabOps in %s...\n", modeName)
+	Println("--------------------------------------------------")
 
 	if !EnsureDockerReady(wslDistro) {
-		fmt.Println("Error: Docker daemon did not respond in time.")
-		fmt.Println("Please ensure Docker is running or start Docker inside WSL2.")
+		Println("Error: Docker daemon did not respond in time.")
+		Println("Please ensure Docker is running or start Docker inside WSL2.")
 		return false
 	}
 
 	// Fast-path: if workspace is already running and healthy
 	if IsAlreadyHealthy() {
-		fmt.Println("LabOps is already running at http://localhost:3000")
+		_ = ensureSyncDaemonRunning(selectedChannel())
+		Println("LabOps is already running at http://localhost:3000")
 		_ = OpenBrowser("http://localhost:3000")
 		return true
 	}
 
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
-		fmt.Printf("Error: Unable to determine home directory: %v\n", err)
+		Printf("Error: Unable to determine home directory: %v\n", err)
 		return false
 	}
 
@@ -560,68 +696,82 @@ func StartNativeStack(wslDistro string) bool {
 	gitDataDir := filepath.Join(labopsDir, "git-data")
 	_ = os.MkdirAll(gitDataDir, 0755)
 
-	var labopsVol, contentVol, gitDataVol, runtimeMode string
-	if wslDistro != "" && wslDistro != "native" {
+	var labopsVol, contentVol, gitDataVol string
+	if runtime.GOOS == "windows" && wslDistro != "" && wslDistro != "native" {
 		labopsVol = ToWSLPath(labopsDir)
 		contentVol = ToWSLPath(contentDir)
 		gitDataVol = ToWSLPath(gitDataDir)
-		runtimeMode = "sysbox"
 	} else {
 		labopsVol = labopsDir
 		contentVol = contentDir
 		gitDataVol = gitDataDir
-		runtimeMode = "privileged"
 	}
 
 	reg := registryBase()
 	chanName := selectedChannel()
+	imageTag := strings.TrimPrefix(chanName, "preview-")
 	cdnURL := GetContentCDNURL()
 
 	gitImage := reg + "/labops-git-server:latest"
-	syncImage := reg + "/labops-content-sync:" + chanName
-	orchImage := reg + "/labops-orchestrator:" + chanName
-	feImage := reg + "/labops-frontend:" + chanName
-	proxyImage := reg + "/labops-proxy:" + chanName
+	orchImage := reg + "/labops-orchestrator:" + imageTag
+	feImage := reg + "/labops-frontend:" + imageTag
+	proxyImage := reg + "/labops-proxy:" + imageTag
 
-	stackImages, labImages, mErr := categorizeImages(chanName)
-	if mErr != nil {
+	var stackImages, labImages []managedImage
+	manifest, mErr := fetchReleaseManifest(cdnURL, chanName)
+	if mErr == nil && manifest != nil && len(manifest.Images) > 0 {
+		stackImages, labImages = categorizeManagedImages(managedImagesFromManifest(manifest))
+	} else {
 		// If CDN manifest cannot be fetched (e.g. offline or no manifest published), resolve channel defaults
-		all := labOpsImages(chanName)
-		for _, img := range all {
-			if len(img.Tags) > 0 {
-				labImages = append(labImages, img)
-			} else {
-				stackImages = append(stackImages, img)
-			}
+		manifest = nil
+		stackImages, labImages = categorizeManagedImages(labOpsImages(chanName))
+	}
+
+	for _, img := range stackImages {
+		switch img.Key {
+		case "git-server":
+			gitImage = img.Remote
+		case "orchestrator":
+			orchImage = img.Remote
+		case "frontend":
+			feImage = img.Remote
+		case "proxy":
+			proxyImage = img.Remote
 		}
 	}
 
-	// [Phase 1] Pre-fetch core control-plane stack images sequentially with backoff retry
-	PreloadImages(wslDistro, stackImages, false)
+	// [Phase 1 & 2] Pre-fetch core control-plane stack and course lab images with drift detection
+	allImagesOK, anyImagesUpdated := syncManagedImagesOnStart(wslDistro, manifest, stackImages, labImages)
 
-	// [Phase 2] Pre-fetch and tag course lab environment images synchronously so on-demand pulls are never triggered
-	PreloadImages(wslDistro, labImages, false)
+	if anyImagesUpdated {
+		pruneDanglingImages(wslDistro)
+	}
+	if manifest != nil && allImagesOK {
+		existingState, stateErr := readInstallState()
+		if anyImagesUpdated || stateErr != nil || existingState.ReleaseVersion != manifest.Version {
+			_ = saveInstallState(buildInstallStateFromManifest(chanName, manifest, wslDistro))
+		}
+	}
 
 	// [1/4] Preparing workspace network
-	fmt.Print("[1/4] Preparing workspace network... ")
+	Print("[1/4] Preparing workspace network... ")
 	_, _, _ = RunDockerCmd(wslDistro, "network", "create", "labops-net")
 
 	// Silently stop and remove stale containers to avoid name/port conflicts
 	cleanStaleContainers(wslDistro)
-	fmt.Println("done.")
+	Println("done.")
 
 	// Check if port 3000 is still occupied after removing stale containers
 	if !CheckPortAvailable(3000) {
-		fmt.Println("\nError: Port 3000 is already in use by another application on your machine.")
-		fmt.Println("Please close the conflicting application or run 'labops stop' to reset stale containers.")
+		Println("\nError: Port 3000 is already in use by another application on your machine.")
+		Println("Please close the conflicting application or run 'labops stop' to reset stale containers.")
 		return false
 	}
 
 	// [2/4] Starting core services (git-server, content-sync, orchestrator)
-	fmt.Print("[2/4] Starting core services... ")
+	Print("[2/4] Starting core services... ")
 
 	// Git Server
-	gitImage = reg + "/labops-git-server:latest"
 	gitCmd := []string{
 		"run", "-d",
 		"--name", "labops-git-server",
@@ -650,35 +800,17 @@ func StartNativeStack(wslDistro string) bool {
 		"sh", "-c", "(/bin/sh -c 'until su-exec git gitea admin user list >/dev/null 2>&1; do sleep 2; done; su-exec git gitea admin user create --username student --password password123 --email student@example.local --admin || true') & exec /usr/bin/entrypoint",
 	}
 	if _, stderr, err := RunDockerCmd(wslDistro, gitCmd...); err != nil {
-		fmt.Println("FAILED")
-		fmt.Printf("Error starting Git Server: %s\n", stderr)
+		Println("FAILED")
+		Printf("Error starting Git Server: %s\n", stderr)
 		return false
 	}
 
-	// Content Sync
-	syncImage = reg + "/labops-content-sync:" + chanName
-	syncCmd := []string{
-		"run", "-d",
-		"--name", "labops-content-sync",
-		"--net", "labops-net",
-		"--net-alias", "content-sync",
-		"--restart", "unless-stopped",
-		"-v", contentVol + ":/content:rw",
-		"-e", "CDN_URL=" + cdnURL,
-		"-e", "LABOPS_CHANNEL=" + chanName,
-		"-e", "CONTENT_DIR=/content",
-		"-e", "SYNC_INTERVAL=15m",
-		"-e", "SYNC_ON_START=true",
-		syncImage,
-	}
-	if _, stderr, err := RunDockerCmd(wslDistro, syncCmd...); err != nil {
-		fmt.Println("FAILED")
-		fmt.Printf("Error starting Content Sync: %s\n", stderr)
-		return false
+	// Content Sync (embedded background daemon on host)
+	if err := ensureSyncDaemonRunning(chanName); err != nil {
+		Printf("Warning: Background content-sync daemon could not start: %v ", err)
 	}
 
 	// Orchestrator
-	orchImage = reg + "/labops-orchestrator:" + chanName
 	orchCmd := []string{
 		"run", "-d",
 		"--name", "labops-orchestrator",
@@ -695,20 +827,22 @@ func StartNativeStack(wslDistro string) bool {
 		"-e", "DEMO_TIMEOUT_MINUTES=30",
 		"-e", "CONTAINER_RUNTIME_MODE=" + runtimeMode,
 		"-e", "ORCHESTRATOR_SECRET=local-dev-super-secret",
+		"-e", "CDN_URL=" + cdnURL,
+		"-e", "LABOPS_CHANNEL=" + chanName,
+		"-e", "IMAGE_TAG=" + imageTag,
 		orchImage,
 	}
 	if _, stderr, err := RunDockerCmd(wslDistro, orchCmd...); err != nil {
-		fmt.Println("FAILED")
-		fmt.Printf("Error starting Orchestrator: %s\n", stderr)
+		Println("FAILED")
+		Printf("Error starting Orchestrator: %s\n", stderr)
 		return false
 	}
-	fmt.Println("done.")
+	Println("done.")
 
 	// [3/4] Initializing gateway and web UI
-	fmt.Print("[3/4] Initializing gateway and web UI... ")
+	Print("[3/4] Initializing gateway and web UI... ")
 
 	// Frontend
-	feImage = reg + "/labops-frontend:" + chanName
 	feCmd := []string{
 		"run", "-d",
 		"--name", "labops-frontend",
@@ -726,13 +860,12 @@ func StartNativeStack(wslDistro string) bool {
 		feImage,
 	}
 	if _, stderr, err := RunDockerCmd(wslDistro, feCmd...); err != nil {
-		fmt.Println("FAILED")
-		fmt.Printf("Error starting Frontend: %s\n", stderr)
+		Println("FAILED")
+		Printf("Error starting Frontend: %s\n", stderr)
 		return false
 	}
 
 	// Proxy
-	proxyImage = reg + "/labops-proxy:" + chanName
 	proxyCmd := []string{
 		"run", "-d",
 		"--name", "labops-proxy",
@@ -743,31 +876,31 @@ func StartNativeStack(wslDistro string) bool {
 		proxyImage,
 	}
 	if _, stderr, err := RunDockerCmd(wslDistro, proxyCmd...); err != nil {
-		fmt.Println("FAILED")
+		Println("FAILED")
 		if strings.Contains(strings.ToLower(stderr), "port is already allocated") || strings.Contains(strings.ToLower(stderr), "address already in use") {
-			fmt.Println("\nError: Port 3000 is already in use by another application on your machine.")
-			fmt.Println("Please close the conflicting application or run 'labops stop' to reset stale containers.")
+			Println("\nError: Port 3000 is already in use by another application on your machine.")
+			Println("Please close the conflicting application or run 'labops stop' to reset stale containers.")
 		} else {
-			fmt.Printf("Error starting Proxy gateway: %s\n", stderr)
+			Printf("Error starting Proxy gateway: %s\n", stderr)
 		}
 		return false
 	}
-	fmt.Println("done.")
+	Println("done.")
 
 	// [4/4] Verifying health
-	fmt.Print("[4/4] Verifying health... ")
+	Print("[4/4] Verifying health... ")
 	frontendURL := "http://localhost:3000"
 	if !PollOrchestratorEndpoint(45*time.Second) || !PollEndpoint(frontendURL, 45*time.Second) {
-		fmt.Println("FAILED")
-		fmt.Println("Error: Workspace took too long to respond. Run 'labops restart' or check 'labops logs'.")
+		Println("FAILED")
+		Println("Error: Workspace took too long to respond. Run 'labops restart' or check 'labops logs'.")
 		return false
 	}
 
-	fmt.Println("done.")
-	fmt.Println("Opening http://localhost:3000 in your browser...")
+	Println("done.")
+	Println("Opening http://localhost:3000 in your browser...")
 
 	if err := OpenBrowser(frontendURL); err != nil {
-		fmt.Println("Please open http://localhost:3000 manually.")
+		Println("Please open http://localhost:3000 manually.")
 	}
 
 	return true
@@ -782,41 +915,41 @@ func StartWSL2Mode(distro string) bool {
 func StartDockerMode() bool {
 	if !CheckDependency("docker") {
 		if wslAvailable, distro := CheckWSL2Available(); wslAvailable {
-			fmt.Printf("Host 'docker' CLI not found, but detected WSL2 (%s).\n", distro)
-			fmt.Println("Switching to Native WSL2 Mode...")
+			Printf("Host 'docker' CLI not found, but detected WSL2 (%s).\n", distro)
+			Println("Switching to Native WSL2 Mode...")
 			return StartWSL2Mode(distro)
 		}
 		if runtime.GOOS == "linux" {
-			fmt.Println("Host 'docker' CLI not found. Attempting Native Linux auto-provisioning...")
+			Println("Host 'docker' CLI not found. Attempting Native Linux auto-provisioning...")
 			if EnsureNativeLinuxProvisioned() && EnsureDockerReady("") {
 				return StartNativeStack("")
 			}
-			fmt.Println("Error: 'docker' CLI is not found in PATH.")
-			fmt.Println("Please install Docker CE or run 'sudo apt-get install docker-ce docker-ce-cli'.")
+			Println("Error: 'docker' CLI is not found in PATH.")
+			Println("Please install Docker CE or run 'sudo apt-get install docker-ce docker-ce-cli'.")
 			return false
 		}
-		fmt.Println("Error: 'docker' CLI is not found in PATH.")
-		fmt.Println("Please install Docker Desktop or ensure docker is in your PATH.")
+		Println("Error: 'docker' CLI is not found in PATH.")
+		Println("Please install Docker Desktop or ensure docker is in your PATH.")
 		return false
 	}
 
 	if !IsDockerDaemonRunning() {
 		if wslAvailable, distro := CheckWSL2Available(); wslAvailable {
-			fmt.Printf("Docker daemon not running on Windows host, but detected WSL2 (%s).\n", distro)
-			fmt.Println("Switching to Native WSL2 Mode...")
+			Printf("Docker daemon not running on Windows host, but detected WSL2 (%s).\n", distro)
+			Println("Switching to Native WSL2 Mode...")
 			return StartWSL2Mode(distro)
 		}
 		if runtime.GOOS == "linux" {
-			fmt.Println("Docker daemon not running. Attempting to start daemon / auto-provision...")
+			Println("Docker daemon not running. Attempting to start daemon / auto-provision...")
 			if EnsureNativeLinuxProvisioned() && EnsureDockerReady("") {
 				return StartNativeStack("")
 			}
-			fmt.Println("Error: Docker daemon is not running.")
-			fmt.Println("Please start Docker daemon with 'sudo systemctl start docker' or run labops as root.")
+			Println("Error: Docker daemon is not running.")
+			Println("Please start Docker daemon with 'sudo systemctl start docker' or run labops as root.")
 			return false
 		}
-		fmt.Println("Error: Docker daemon is not running.")
-		fmt.Println("Please start Docker Desktop or start Docker inside WSL2 and try again.")
+		Println("Error: Docker daemon is not running.")
+		Println("Please start Docker Desktop or start Docker inside WSL2 and try again.")
 		return false
 	}
 
@@ -850,7 +983,7 @@ func RunStart() bool {
 	for _, arg := range os.Args[2:] {
 		lower := strings.ToLower(arg)
 		if lower == "--vm" || lower == "-v" || lower == "--vagrant" {
-			fmt.Println("Notice: Vagrant/VM mode is currently disabled. Defaulting to Docker runtime.")
+			Println("Notice: Vagrant/VM mode is currently disabled. Defaulting to Docker runtime.")
 			break
 		}
 		if lower == "--docker" || lower == "-d" || lower == "--desktop" {
@@ -860,16 +993,22 @@ func RunStart() bool {
 			if wslAvailable {
 				return StartWSL2Mode(wslDistro)
 			}
-			fmt.Println("Error: WSL2 with systemd is not ready.")
+			Println("Error: WSL2 with systemd is not ready.")
 			return false
 		}
 	}
 
-	// Default directly to native runtime without prompting
+	// Priority 1: If Docker daemon is running on host, use Host Docker Mode directly
+	if IsDockerDaemonRunning() {
+		return StartDockerMode()
+	}
+
+	// Priority 2: Fallback to Native WSL2 Mode if WSL2 environment is available
 	if wslAvailable {
 		return StartWSL2Mode(wslDistro)
 	}
 
+	// Priority 3: Default to StartDockerMode (reports clear diagnostics if Docker is stopped)
 	return StartDockerMode()
 }
 

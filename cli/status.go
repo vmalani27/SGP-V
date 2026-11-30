@@ -1,19 +1,20 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 )
 
 // RunStatus checks if LabOps services are running and prints clean status info.
 func RunStatus() bool {
-	wslReady, distro := CheckWSLDockerReady()
 	wslDistro := ""
-	if wslReady {
-		wslDistro = distro
-	} else if !IsDockerDaemonRunning() {
-		fmt.Println("LabOps is not running (Docker daemon is inactive).")
-		return false
+	if !IsDockerDaemonRunning() {
+		wslReady, distro := CheckWSLDockerReady()
+		if wslReady {
+			wslDistro = distro
+		} else {
+			Println("LabOps is not running (Docker daemon is inactive).")
+			return false
+		}
 	}
 
 	services := []struct {
@@ -25,11 +26,10 @@ func RunStatus() bool {
 		{Name: "labops-frontend", Key: "Frontend", Label: ""},
 		{Name: "labops-orchestrator", Key: "Orchestrator Engine", Label: ""},
 		{Name: "labops-git-server", Key: "Git Server", Label: "http://localhost:3001"},
-		{Name: "labops-content-sync", Key: "Content Sync", Label: ""},
 	}
 
-	fmt.Println("LabOps Stack Status:")
-	fmt.Println("--------------------------------------------------")
+	Println("LabOps Stack Status:")
+	Println("--------------------------------------------------")
 
 	anyRunning := false
 	for _, s := range services {
@@ -38,21 +38,32 @@ func RunStatus() bool {
 		if err == nil && statusStr == "running" {
 			anyRunning = true
 			if s.Label != "" {
-				fmt.Printf("  [OK]   %-22s %s (%s)\n", s.Key, s.Label, statusStr)
+				Printf("  [OK]   %-22s %s (%s)\n", s.Key, s.Label, statusStr)
 			} else {
-				fmt.Printf("  [OK]   %-22s %s\n", s.Key, statusStr)
+				Printf("  [OK]   %-22s %s\n", s.Key, statusStr)
 			}
 		} else {
-			fmt.Printf("  [STOP] %-22s Stopped\n", s.Key)
+			Printf("  [STOP] %-22s Stopped\n", s.Key)
 		}
 	}
 
-	fmt.Println("--------------------------------------------------")
-	if anyRunning && IsAlreadyHealthy() {
-		fmt.Println("LabOps is active at http://localhost:3000")
+	if daemonRunning, daemonPID := isSyncDaemonRunning(); daemonRunning {
+		anyRunning = true
+		Printf("  [OK]   %-22s running (pid %d)\n", "Content Sync", daemonPID)
+	} else {
+		Printf("  [STOP] %-22s Stopped\n", "Content Sync")
+	}
+
+	Println("--------------------------------------------------")
+	if anyRunning {
+		if IsAlreadyHealthy() {
+			Println("LabOps is active at http://localhost:3000")
+			return true
+		}
+		Println("LabOps services are running (starting up at http://localhost:3000)...")
 		return true
 	}
 
-	fmt.Println("LabOps is not active. Run 'labops start' to launch.")
+	Println("LabOps is not active. Run 'labops start' to launch.")
 	return false
 }

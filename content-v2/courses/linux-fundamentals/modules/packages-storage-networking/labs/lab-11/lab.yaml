@@ -1,0 +1,110 @@
+id: lab-11
+title: Diagnosing Disk Usage and Archiving Logs
+difficulty: beginner
+estimated_time: 15
+tags:
+  - linux
+  - storage
+  - du
+  - tar
+environment: centos-basic
+
+objectives:
+  - Pinpoint the largest log directory using du
+  - Archive and compress stale logs with tar -czf
+  - Reclaim disk space after verifying archive integrity
+
+setup:
+  - command: >-
+      rm -rf /var/log/legacy-app /var/backups/legacy-2025.tar.gz /home/student/largest-log-dir.txt &&
+      mkdir -p /var/log/legacy-app/2025 /var/log/legacy-app/current /var/backups &&
+      dd if=/dev/zero of=/var/log/legacy-app/2025/app-01.log bs=1M count=4 status=none &&
+      dd if=/dev/zero of=/var/log/legacy-app/2025/app-02.log bs=1M count=4 status=none &&
+      dd if=/dev/zero of=/var/log/legacy-app/2025/app-03.log bs=1M count=4 status=none &&
+      printf '2026-11-29 INFO active log\n' > /var/log/legacy-app/current/app.log
+
+tasks:
+  - id: inode-exhaustion-check
+    summary: Explain how a filesystem can reject new files despite free block space.
+    prompt: >-
+      `df -h` shows 45% free space on `/var`, yet an application fails with
+      `No space left on device` when creating a 100-byte file. Which command
+      checks the most likely remaining limit?
+    type: multiple_choice
+    options:
+      - "df -i to check whether inodes are 100% exhausted"
+      - "ls -la /tmp to clear hidden dotfiles"
+      - "du -sh /etc to measure configuration file bytes"
+      - "tar -tzf to recount compressed blocks"
+    validation:
+      expected_answer: "df -i to check whether inodes are 100% exhausted"
+    error_message: >-
+      That command does not inspect the filesystem limit responsible when free blocks remain.
+
+  - id: identify-largest-log-dir
+    summary: Record the path of the largest subdirectory in /var/log/legacy-app.
+    prompt: >-
+      Inspect disk usage under `/var/log/legacy-app` and write the absolute path
+      of the largest subdirectory to `~/largest-log-dir.txt`.
+    type: terminal_action
+    hints:
+      - "Run `du -sh /var/log/legacy-app/*` to compare the subdirectories."
+    solution:
+      command: "echo '/var/log/legacy-app/2025' > ~/largest-log-dir.txt"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        p = os.path.expanduser('~/largest-log-dir.txt')
+        if not os.path.isfile(p):
+            print('Missing ~/largest-log-dir.txt')
+            sys.exit(0)
+        if open(p).read().strip().rstrip('/') == '/var/log/legacy-app/2025':
+            print('RESULT_OK')
+        else:
+            print('Recorded directory path is incorrect.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/largest-log-dir.txt is missing or does not identify the largest subdirectory under /var/log/legacy-app.
+
+  - id: archive-and-reclaim-2025-logs
+    summary: Archive 2025 logs to /var/backups/legacy-2025.tar.gz and delete the source folder.
+    prompt: >-
+      Create a gzip-compressed tar archive at `/var/backups/legacy-2025.tar.gz`
+      containing the files from `/var/log/legacy-app/2025`, then remove
+      `/var/log/legacy-app/2025` while keeping `/var/log/legacy-app/current` intact.
+    type: terminal_action
+    hints:
+      - "Create the archive with `tar -czf`, verify with `tar -tzf`, then remove `/var/log/legacy-app/2025`."
+    solution:
+      command: "sudo tar -czf /var/backups/legacy-2025.tar.gz -C /var/log/legacy-app 2025 && sudo rm -rf /var/log/legacy-app/2025"
+    validation:
+      command: |-
+        python3 -c "
+        import os, tarfile, sys
+        archive = '/var/backups/legacy-2025.tar.gz'
+        if not os.path.isfile(archive):
+            print('Missing archive file.')
+            sys.exit(0)
+        if os.path.exists('/var/log/legacy-app/2025'):
+            print('Uncompressed 2025 directory was not removed.')
+            sys.exit(0)
+        if not os.path.isfile('/var/log/legacy-app/current/app.log'):
+            print('current/app.log was accidentally removed.')
+            sys.exit(0)
+        with tarfile.open(archive, 'r:gz') as tf:
+            names = [m.name for m in tf.getmembers()]
+        if any('app-01.log' in n for n in names) and any('app-02.log' in n for n in names) and any('app-03.log' in n for n in names):
+            print('RESULT_OK')
+        else:
+            print('Archive does not contain expected 2025 log files.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      /var/backups/legacy-2025.tar.gz is missing/incomplete, /var/log/legacy-app/2025 still exists, or current logs were touched.
+
+completion:
+  required_tasks: all

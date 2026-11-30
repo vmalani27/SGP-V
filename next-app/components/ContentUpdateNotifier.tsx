@@ -14,7 +14,7 @@ export default function ContentUpdateNotifier() {
   if (!hasUpdate || !isHomeScreen) return null;
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-xl border border-sky-500/30 bg-[#12141a]/95 p-3.5 px-4 text-xs shadow-2xl text-zinc-200 backdrop-blur-md animate-in fade-in slide-in-from-bottom-3 select-none">
+    <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-sky-500/30 bg-[#12141a]/95 p-3.5 px-4 text-xs shadow-2xl text-zinc-200 backdrop-blur-md animate-in fade-in slide-in-from-bottom-3 select-none">
       <RefreshCw className="h-4 w-4 text-sky-400 shrink-0" />
       <span className="font-sans text-zinc-300">
         Curriculum updated. Refresh to load the latest version.

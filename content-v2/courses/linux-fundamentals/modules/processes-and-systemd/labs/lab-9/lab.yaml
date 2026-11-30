@@ -1,0 +1,161 @@
+id: lab-9
+title: Repairing a Broken systemd Service Unit
+difficulty: intermediate
+estimated_time: 20
+tags:
+  - linux
+  - systemd
+  - unit-files
+  - troubleshooting
+environment: centos-basic
+
+objectives:
+  - Diagnose a broken systemd unit from status and journalctl
+  - Fix ExecStart, User, Restart, and Install sections in a service file
+  - Reload systemd, start and enable the service, and verify HTTP output
+
+setup:
+  - command: >-
+      systemctl stop status-api 2>/dev/null || true;
+      systemctl disable status-api 2>/dev/null || true;
+      rm -rf /opt/status-api &&
+      mkdir -p /opt/status-api &&
+      cat << 'EOF' > /opt/status-api/server.py
+      import http.server
+      import socketserver
+
+      class Handler(http.server.BaseHTTPRequestHandler):
+          def do_GET(self):
+              body = b'{"status":"ok"}\n'
+              self.send_response(200)
+              self.send_header("Content-Type", "application/json")
+              self.send_header("Content-Length", str(len(body)))
+              self.end_headers()
+              self.wfile.write(body)
+          def log_message(self, format, *args):
+              pass
+
+      with socketserver.TCPServer(("127.0.0.1", 8085), Handler) as httpd:
+          httpd.serve_forever()
+      EOF
+      chown -R student:student /opt/status-api &&
+      cat << 'EOF' > /etc/systemd/system/status-api.service
+      [Unit]
+      Description=Internal Status API
+      After=network.target
+
+      [Service]
+      Type=simple
+      WorkingDirectory=/opt/status-api
+      ExecStart=/usr/bin/python2 /opt/status-api/missing.py
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      systemctl daemon-reload &&
+      (systemctl start status-api 2>/dev/null || true)
+
+tasks:
+  - id: diagnose-unit-failure
+    summary: Identify what systemd exit code 203/EXEC indicates.
+    prompt: >-
+      Inspect `systemctl status status-api`. What causes `systemd` to fail a
+      service immediately with status `203/EXEC`?
+    type: multiple_choice
+    options:
+      - "The executable path configured in ExecStart does not exist or cannot be executed."
+      - "The service exceeded its memory cgroup limit."
+      - "The service is listening on a privileged port below 1024."
+      - "systemd has not been enabled for multi-user.target."
+    validation:
+      expected_answer: "The executable path configured in ExecStart does not exist or cannot be executed."
+    error_message: >-
+      Status 203/EXEC does not indicate that condition.
+
+  - id: repair-unit-file
+    summary: Fix /etc/systemd/system/status-api.service and reload systemd.
+    prompt: >-
+      Update `/etc/systemd/system/status-api.service` so `ExecStart` runs
+      `/usr/bin/python3 /opt/status-api/server.py`, `User=student` is set, and
+      `Restart=on-failure` is configured. Reload `systemd` so it picks up the changes.
+    type: terminal_action
+    hints:
+      - "Edit `/etc/systemd/system/status-api.service` with `sudo` and then run `systemctl daemon-reload`."
+    solution:
+      command: >-
+        cat << 'EOF' | sudo tee /etc/systemd/system/status-api.service >/dev/null
+        [Unit]
+        Description=Internal Status API
+        After=network.target
+
+        [Service]
+        Type=simple
+        User=student
+        WorkingDirectory=/opt/status-api
+        ExecStart=/usr/bin/python3 /opt/status-api/server.py
+        Restart=on-failure
+
+        [Install]
+        WantedBy=multi-user.target
+        EOF
+        sudo systemctl daemon-reload
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys
+        txt = open('/etc/systemd/system/status-api.service').read()
+        for req in ['ExecStart=/usr/bin/python3 /opt/status-api/server.py', 'User=student', 'Restart=on-failure']:
+            if req not in txt:
+                print(f'Missing {req} in unit file.')
+                sys.exit(0)
+        need = subprocess.run(['systemctl', 'show', '-p', 'NeedDaemonReload', '--value', 'status-api'], capture_output=True, text=True).stdout.strip()
+        if need == 'yes':
+            print('systemd still needs daemon-reload.')
+            sys.exit(0)
+        print('RESULT_OK')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      status-api.service is missing required directives (ExecStart, User=student, Restart=on-failure) or daemon-reload has not been run.
+
+  - id: start-enable-status-api
+    summary: Start and enable status-api and confirm port 8085 responds.
+    prompt: >-
+      Enable and start `status-api.service`, and verify it runs as `student`
+      and responds with `{"status":"ok"}` on `http://127.0.0.1:8085`.
+    type: terminal_action
+    hints:
+      - "Enable and start the unit with `systemctl enable --now`, then test with `curl`."
+    solution:
+      command: "sudo systemctl enable --now status-api"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, urllib.request, sys
+        a = subprocess.run(['systemctl', 'is-active', 'status-api'], capture_output=True, text=True).stdout.strip()
+        e = subprocess.run(['systemctl', 'is-enabled', 'status-api'], capture_output=True, text=True).stdout.strip()
+        u = subprocess.run(['ps', '-o', 'user=', '-C', 'python3'], capture_output=True, text=True).stdout
+        if a != 'active' or e != 'enabled':
+            print(f'Service state invalid: active={a}, enabled={e}')
+            sys.exit(0)
+        if 'student' not in u:
+            print('Service is not running as student.')
+            sys.exit(0)
+        try:
+            body = urllib.request.urlopen('http://127.0.0.1:8085', timeout=3).read().decode().strip()
+        except Exception as exc:
+            print(f'HTTP check failed: {exc}')
+            sys.exit(0)
+        if body == '{\"status\":\"ok\"}':
+            print('RESULT_OK')
+        else:
+            print(f'Unexpected body: {body}')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      status-api is not active/enabled as student, or http://127.0.0.1:8085 did not return {"status":"ok"}.
+
+completion:
+  required_tasks: all

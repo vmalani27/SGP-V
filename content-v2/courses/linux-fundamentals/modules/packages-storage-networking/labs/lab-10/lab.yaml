@@ -1,0 +1,96 @@
+id: lab-10
+title: Querying and Installing Packages on CentOS
+difficulty: beginner
+estimated_time: 15
+tags:
+  - linux
+  - centos
+  - dnf
+  - rpm
+environment: centos-basic
+
+objectives:
+  - Query RPM file ownership and package metadata
+  - Install a package cleanly with dnf
+  - Verify installed package state via rpm
+
+setup:
+  - command: >-
+      dnf remove -y tree >/dev/null 2>&1 || true;
+      rm -f /home/student/nginx-owner.txt /home/student/nginx-configs.txt
+
+tasks:
+  - id: rpm-file-owner-flag
+    summary: Identify the rpm flag that maps a file path to its owning package.
+    prompt: >-
+      Which `rpm` command identifies which installed package owns `/etc/passwd` or `/etc/nginx/nginx.conf`?
+    type: multiple_choice
+    options:
+      - "rpm -qf /path/to/file"
+      - "rpm -ql /path/to/file"
+      - "rpm -qa /path/to/file"
+      - "dnf search /path/to/file"
+    validation:
+      expected_answer: "rpm -qf /path/to/file"
+    error_message: >-
+      That command does not query which package owns a specific file path.
+
+  - id: trace-nginx-owner
+    summary: Record the RPM package owning /etc/nginx/nginx.conf.
+    prompt: >-
+      Use `rpm` to determine which package owns `/etc/nginx/nginx.conf` and save
+      the owning package name (for example `nginx` or the full package string) to `~/nginx-owner.txt`.
+    type: terminal_action
+    hints:
+      - "Query file ownership on `/etc/nginx/nginx.conf` with `rpm -qf`."
+    solution:
+      command: "rpm -qf --qf '%{NAME}\n' /etc/nginx/nginx.conf > ~/nginx-owner.txt"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, os, sys
+        p = os.path.expanduser('~/nginx-owner.txt')
+        if not os.path.isfile(p):
+            print('Missing ~/nginx-owner.txt')
+            sys.exit(0)
+        val = open(p).read().strip()
+        full = subprocess.run(['rpm', '-qf', '/etc/nginx/nginx.conf'], capture_output=True, text=True).stdout.strip()
+        name = subprocess.run(['rpm', '-qf', '--qf', '%{NAME}', '/etc/nginx/nginx.conf'], capture_output=True, text=True).stdout.strip()
+        if val and val in (full, name):
+            print('RESULT_OK')
+        else:
+            print(f'Unexpected owner recorded: {val!r}')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/nginx-owner.txt is missing or does not contain the RPM package owning /etc/nginx/nginx.conf.
+
+  - id: install-tree-package
+    summary: Install the tree package using dnf and verify it works.
+    prompt: >-
+      Install the `tree` RPM package (using the cached RPM in `/opt/packages/` or
+      configured CentOS repos) so the `tree` binary is available on the system.
+    type: terminal_action
+    hints:
+      - "Pass the local `.rpm` path under `/opt/packages/` directly to `sudo dnf install -y`."
+    solution:
+      command: "sudo dnf install -y /opt/packages/tree-*.rpm"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys
+        r = subprocess.run(['rpm', '-q', 'tree'], capture_output=True, text=True)
+        w = subprocess.run(['which', 'tree'], capture_output=True, text=True)
+        if r.returncode == 0 and w.returncode == 0:
+            print('RESULT_OK')
+        else:
+            print('tree package is not installed.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      The tree package is not installed according to rpm -q tree.
+
+completion:
+  required_tasks: all

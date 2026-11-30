@@ -2,6 +2,7 @@ id: docker-mastery
 title: Docker Mastery
 description: Containers, multi-stage builds, Docker Compose, and production-ready deployments.
 level: beginner
+stage: Runtimes & Networks
 
 spec:
   host: Ubuntu 22.04 LTS

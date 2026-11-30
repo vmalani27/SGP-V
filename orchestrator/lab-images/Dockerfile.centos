@@ -1,0 +1,70 @@
+# ──────────────────────────────────────────────────────────────
+# labops-centos — CentOS Stream 9 base lab image
+# ──────────────────────────────────────────────────────────────
+# CentOS Stream 9 with systemd (PID 1), student user, and sudo.
+# Used by: linux-fundamentals
+#
+# Build:
+#   docker build -t labops-centos:latest -f Dockerfile.centos .
+# ──────────────────────────────────────────────────────────────
+
+ARG BASE_IMAGE=public.ecr.aws/i9t1l0m7/labops-centos:stream9
+FROM ${BASE_IMAGE}
+
+ENV container=docker
+
+RUN dnf install -y --allowerasing \
+    systemd \
+    sudo \
+    python3 \
+    iproute \
+    nmap-ncat \
+    curl \
+    wget \
+    vim-enhanced \
+    nano \
+    less \
+    man-db \
+    man-pages \
+    tmux \
+    procps-ng \
+    findutils \
+    diffutils \
+    tar \
+    gzip \
+    git \
+    nginx \
+    bind-utils \
+    which \
+    passwd \
+    shadow-utils \
+    'dnf-command(download)' \
+    && mkdir -p /opt/packages \
+    && dnf download --destdir=/opt/packages tree \
+    && dnf clean all \
+    && rm -rf /var/cache/dnf
+
+# Boot to multi-user target and keep nginx disabled/stopped by default for systemd labs
+RUN systemctl set-default multi-user.target \
+    && systemctl disable nginx || true
+
+# Create student user (UID 1000) with passwordless sudo (CentOS uses wheel group)
+RUN useradd -m -s /bin/bash -u 1000 student \
+    && echo "student:student" | chpasswd \
+    && usermod -aG wheel student \
+    && echo "student ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/student \
+    && chmod 0440 /etc/sudoers.d/student
+
+# Clean prompt for interactive lab terminals
+RUN echo '' >> /home/student/.bashrc \
+    && echo 'export PS1="\[\033[01;32m\]\u@labops\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ "' >> /home/student/.bashrc
+
+# Ensure /run/dbus exists and student owns their home directory
+RUN mkdir -p /run/dbus \
+    && chown student:student /run/dbus \
+    && chown -R student:student /home/student \
+    && chmod -R u+rwX /home/student
+
+WORKDIR /home/student
+
+ENTRYPOINT ["/sbin/init"]
