@@ -224,25 +224,23 @@ export default function Navbar() {
             </button>
 
             {isAppPopoverOpen && (
-              <div className="absolute right-0 top-full mt-2 w-80 rounded-lg border border-amber-500/25 bg-[#14120e] shadow-2xl p-3.5 z-50 animate-in fade-in zoom-in-95">
-                <div className="flex items-start gap-2.5">
-                  <div className="h-7 w-7 rounded-md bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0 mt-0.5">
-                    <Package className="h-3.5 w-3.5 text-amber-400" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-xs font-semibold text-white">Application Update</h4>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                        {appStatus.release_version || 'App'}
+              <div className="absolute right-0 top-full mt-2 w-[380px] rounded-xl border border-white/[0.1] bg-[#12151c] shadow-2xl p-3.5 z-50 animate-in fade-in zoom-in-95">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+                    <h4 className="whitespace-nowrap text-xs font-semibold text-white">Update available</h4>
+                    {appStatus.release_version && (
+                      <span className="truncate font-mono text-[10px] text-zinc-500" title={appStatus.release_version}>
+                        · {appStatus.release_version}
                       </span>
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
-                      New container image(s) found upstream. Run in terminal to update:
-                    </p>
+                    )}
                   </div>
                 </div>
-                <div className="mt-2.5 flex items-center justify-between gap-2 rounded border border-white/[0.08] bg-black/40 px-2 py-1 font-mono text-[10px] text-amber-200">
-                  <span className="truncate">{appStatus.update_command}</span>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">
+                  Upstream container image updates detected. Run in terminal:
+                </p>
+                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#090a0f] px-2.5 py-1.5 font-mono text-[10px] text-zinc-200">
+                  <code className="overflow-x-auto whitespace-nowrap select-all">{appStatus.update_command}</code>
                   <button
                     type="button"
                     onClick={async () => {
@@ -252,7 +250,7 @@ export default function Navbar() {
                         setTimeout(() => setCopiedCmd(false), 2000);
                       } catch {}
                     }}
-                    className="flex items-center gap-1 text-zinc-300 hover:text-white shrink-0 cursor-pointer"
+                    className="flex items-center gap-1 text-zinc-400 hover:text-white shrink-0 cursor-pointer"
                   >
                     {copiedCmd ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                   </button>
@@ -261,7 +259,7 @@ export default function Navbar() {
                   <button
                     type="button"
                     onClick={() => setIsAppPopoverOpen(false)}
-                    className="rounded px-2.5 py-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors cursor-pointer"
+                    className="rounded-md px-2.5 py-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors cursor-pointer"
                   >
                     Dismiss
                   </button>
@@ -269,7 +267,7 @@ export default function Navbar() {
                     type="button"
                     onClick={checkAppNow}
                     disabled={checkingApp || pullingLabs}
-                    className="rounded border border-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/[0.05] disabled:opacity-50 cursor-pointer"
+                    className="rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/[0.07] disabled:opacity-50 cursor-pointer"
                   >
                     {checkingApp ? 'Checking...' : 'Re-check'}
                   </button>
@@ -278,9 +276,9 @@ export default function Navbar() {
                       type="button"
                       onClick={pullLabs}
                       disabled={pullingLabs || checkingApp}
-                      className="rounded bg-amber-500 px-3 py-1 text-[11px] font-medium text-zinc-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                      className="rounded-md bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
                     >
-                      {pullingLabs ? 'Pulling...' : 'Update Labs'}
+                      {pullingLabs ? 'Updating...' : 'Update labs'}
                     </button>
                   )}
                 </div>
