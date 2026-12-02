@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>docs/3-content-creation/CONTENT-AUTHORING.md — LabOps Docs</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>Content and Lab Authoring Guide</h1>
+<p>This guide explains how to write course content and labs in a way that is consistent with the SGP content model and the learning flow in this repository.</p>
+<h2>1. Core principle</h2>
+<p>Every course should feel like a progression of skills, not a list of disconnected topics.</p>
+<p>Use this rule:</p>
+<ul>
+<li>chapter = concept</li>
+<li>lab = proof of skill</li>
+<li>module = a coherent capability</li>
+<li>course = a progression of capabilities</li>
+</ul>
+<p>A lesson is not valuable if it only asks the learner to memorize a fact. A good lesson makes the learner do something, inspect the result, and explain what changed.</p>
+<hr />
+<h2>2. Course structure</h2>
+<p>A course is defined in <code>content-v2/courses/{course-id}/course.yaml</code>.</p>
+<p>Example:</p>
+<div class="codehilite"><pre><span></span><code><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">docker-mastery</span>
+<span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Docker Mastery</span>
+<span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Containers, multi-stage builds, Docker Compose, and production-ready deployments.</span>
+<span class="nt">level</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">intermediate</span>
+<span class="nt">modules</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">docker-fundamentals</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">building-images</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">container-networking</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">persistent-storage</span>
+</code></pre></div>
+
+<p>A course should be ordered by increasing complexity:</p>
+<ol>
+<li>fundamentals and mental models</li>
+<li>building and debugging images</li>
+<li>networking and service communication</li>
+<li>persistence and data lifecycles</li>
+<li>Compose / multi-container apps</li>
+<li>hardening and production readiness</li>
+</ol>
+<p>Do not put a later topic before the learner has the required mental model.</p>
+<hr />
+<h2>3. Module structure</h2>
+<p>Each module lives under:</p>
+<div class="codehilite"><pre><span></span><code>content-v2/courses/{course-id}/modules/{module-id}/
+</code></pre></div>
+
+<p>and is defined by <code>module.yaml</code>.</p>
+<p>Example:</p>
+<div class="codehilite"><pre><span></span><code><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">docker-fundamentals</span>
+<span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Docker Fundamentals</span>
+<span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Master the container CLI — from your first container to inspecting, configuring, and cleaning up after them.</span>
+<span class="nt">order</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="nt">items</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">chapter</span>
+<span class="w">    </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">chapter-1</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lab</span>
+<span class="w">    </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lab-1</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">chapter</span>
+<span class="w">    </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">chapter-2</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lab</span>
+<span class="w">    </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lab-2</span>
+</code></pre></div>
+
+<h3>Module rules</h3>
+<ul>
+<li>one module = one skill area</li>
+<li>a module should feel complete in itself</li>
+<li>labs should be numbered locally within the module</li>
+<li>do not spread a topic across multiple modules unless the topic itself is conceptually different</li>
+<li>keep each module narrow enough that a learner can tell what they learned by the end</li>
+</ul>
+<p>Good module boundaries:</p>
+<ul>
+<li>Docker Fundamentals</li>
+<li>Building Custom Images</li>
+<li>Container Networking</li>
+<li>Persistent Storage</li>
+<li>Docker Compose</li>
+<li>Production Readiness</li>
+</ul>
+<p>Avoid a module that mixes image building, networking, storage, and orchestration in one place.</p>
+<hr />
+<h2>4. Chapter writing</h2>
+<p>A chapter is the explanation layer. It should answer a single conceptual question.</p>
+<p>Good chapter topics:</p>
+<ul>
+<li>what is a container versus an image</li>
+<li>why Dockerfile order matters</li>
+<li>how bridge networks work</li>
+<li>why volumes outlive containers</li>
+<li>what entrypoint and cmd do</li>
+</ul>
+<h3>Chapter rules</h3>
+<ul>
+<li>explain the concept in plain language</li>
+<li>include one mental model or diagram if helpful</li>
+<li>include a few command examples</li>
+<li>avoid long walls of theory</li>
+<li>end with a short “try this” section or a small hands-on prompt</li>
+</ul>
+<p>A chapter should not be a summary of everything in the lab. It should prepare the learner for the next lab.</p>
+<h3>Good chapter pattern</h3>
+<ol>
+<li>state the problem</li>
+<li>explain the concept</li>
+<li>show the commands</li>
+<li>show what to observe</li>
+<li>connect the concept back to the next lab</li>
+</ol>
+<hr />
+<h2>5. Lab writing</h2>
+<p>A lab is where the learner proves they can do the thing.</p>
+<p>The lab file is <code>content-v2/courses/{course-id}/modules/{module-id}/labs/{lab-id}/lab.yaml</code> and the instructions are in <code>instructions.md</code>.</p>
+<h3>The lab should produce a real result</h3>
+<p>A lab should ask the learner to:</p>
+<ul>
+<li>create a file or directory</li>
+<li>build an image</li>
+<li>run a container</li>
+<li>inspect runtime state</li>
+<li>fix a broken configuration</li>
+<li>verify a state change</li>
+</ul>
+<p>The strongest lab tasks are observable through shell commands and runtime state.</p>
+<h3>Bad lab pattern</h3>
+<ul>
+<li>“What is a Dockerfile?”</li>
+<li>“What does a volume do?”</li>
+<li>“Explain the difference between image and container?”</li>
+</ul>
+<p>These are fine as quick concept checks, but they are not the strongest lab tasks. They test recall rather than skill.</p>
+<h3>Good lab pattern</h3>
+<ul>
+<li>create a real artifact</li>
+<li>change a real config</li>
+<li>observe Docker behavior</li>
+<li>fix a problem</li>
+<li>verify by command output</li>
+</ul>
+<p>Example lab flow:</p>
+<ol>
+<li>create a project directory</li>
+<li>write a Dockerfile or config</li>
+<li>build the image</li>
+<li>run the container</li>
+<li>inspect logs or config</li>
+<li>fix the bug</li>
+<li>rebuild and verify success</li>
+</ol>
+<hr />
+<h2>6. Task design principles</h2>
+<p>Every task in a lab should answer one question and produce one observable result.</p>
+<h3>Task types</h3>
+<p>Use the right task type for what the learner is proving:</p>
+<ul>
+<li><code>terminal_action</code> — the student runs commands and produces output</li>
+<li><code>multiple_choice</code> — the learner chooses the correct explanation or outcome</li>
+<li><code>file_check</code> — the student creates or edits a file and the validator checks it</li>
+<li><code>port_check</code> — the learner exposes something and the validator confirms it is reachable</li>
+</ul>
+<h3>Good task characteristics</h3>
+<ul>
+<li>short and concrete</li>
+<li>test real behavior, not memorization</li>
+<li>require evidence in the form of output or file state</li>
+<li>have a clear failure signal</li>
+<li>use <code>command</code> validation whenever the task can be checked in a container</li>
+</ul>
+<h3>Bad task characteristics</h3>
+<ul>
+<li>abstract questions with no direct evidence</li>
+<li>multiple concepts mixed into one task</li>
+<li>prompts that tell the learner exactly what command to type</li>
+<li>validation that only checks for a string in a markdown file instead of runtime behavior</li>
+</ul>
+<hr />
+<h2>7. Validation design</h2>
+<p>Validation should prove that the learner actually did the work.</p>
+<p>Prefer this pattern:</p>
+<div class="codehilite"><pre><span></span><code><span class="nt">validation</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="s">"docker</span><span class="nv"> </span><span class="s">run</span><span class="nv"> </span><span class="s">--rm</span><span class="nv"> </span><span class="s">cache-demo</span><span class="nv"> </span><span class="s">2&gt;/dev/null</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">grep</span><span class="nv"> </span><span class="s">-qx</span><span class="nv"> </span><span class="s">'app</span><span class="nv"> </span><span class="s">v2'"</span>
+<span class="w">  </span><span class="nt">match_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">exact</span>
+<span class="w">  </span><span class="nt">expected_output</span><span class="p">:</span><span class="w"> </span><span class="s">"app</span><span class="nv"> </span><span class="s">v2"</span>
+</code></pre></div>
+
+<p>This is stronger than asking a plain question, because the student must produce a container state and the output must match.</p>
+<h3>Good validation patterns</h3>
+<ul>
+<li>check a file exists and contains a value</li>
+<li>run a Docker command and verify output</li>
+<li>check the running state of a container</li>
+<li>confirm a file was created in the right place</li>
+<li>confirm a port is listening or a container is connected on a network</li>
+</ul>
+<h3>Avoid weak validation</h3>
+<ul>
+<li>“How many bytes was the image?” with no actual image inspection</li>
+<li>questions that can be answered from memory without running Docker</li>
+<li>tasks that do not produce a visible state change</li>
+</ul>
+<hr />
+<h2>8. Progression model for a course</h2>
+<p>The best courses teach in layers:</p>
+<h3>Layer 1: environment model</h3>
+<p>The learner understands containers as isolated execution environments.</p>
+<h3>Layer 2: image creation</h3>
+<p>The learner can build and debug a Dockerfile.</p>
+<h3>Layer 3: connectivity</h3>
+<p>The learner can connect containers to each other and to the host.</p>
+<h3>Layer 4: persistence</h3>
+<p>The learner understands why data needs volumes or bind mounts.</p>
+<h3>Layer 5: app composition</h3>
+<p>The learner can run a multi-container application with Compose.</p>
+<h3>Layer 6: production readiness</h3>
+<p>The learner understands hardening, healthchecks, observability, and image hygiene.</p>
+<p>A course should not jump from layer 1 to layer 6. Each lab should expand the learner's mental model gradually.</p>
+<hr />
+<h2>9. Writing guidelines for content authors</h2>
+<p>When writing a new module, follow this checklist:</p>
+<h3>Module checklist</h3>
+<ul>
+<li>Does the module have one clear skill outcome?</li>
+<li>Are the chapters ordered from concept to application?</li>
+<li>Are the labs ordered from construction to debugging?</li>
+<li>Does the module end with a synthesis challenge?</li>
+<li>Are the IDs unique and stable?</li>
+<li>Does the course sequence build logically?</li>
+</ul>
+<h3>Lab checklist</h3>
+<ul>
+<li>Can the learner finish it in 10–25 minutes?</li>
+<li>Does the lab require a real Docker action?</li>
+<li>Does the lab have observable validation?</li>
+<li>Does it test behavior, not recall?</li>
+<li>Are there hints instead of full answers?</li>
+<li>Is the task outcome something the learner can explain later?</li>
+</ul>
+<h3>Content checklist</h3>
+<ul>
+<li>text is practical and specific</li>
+<li>examples are short and copy-pastable</li>
+<li>commands are realistic</li>
+<li>errors are described at the level the learner will see them</li>
+<li>each topic connects to the next one</li>
+</ul>
+<hr />
+<h2>10. Example of a strong lab</h2>
+<p>This is the pattern to aim for:</p>
+<div class="codehilite"><pre><span></span><code><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lab-8</span>
+<span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Image Layers and Build Cache</span>
+<span class="nt">difficulty</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">intermediate</span>
+<span class="nt">environment</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">docker-build</span>
+
+<span class="nt">tasks</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">create-project</span>
+<span class="w">    </span><span class="nt">prompt</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Create a small project with a dependency file and app script.</span>
+<span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">terminal_action</span>
+<span class="w">    </span><span class="nt">validation</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">test -f ~/cache-demo/deps.txt &amp;&amp; echo PROJECT_OK</span>
+<span class="w">      </span><span class="nt">match_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">exact</span>
+<span class="w">      </span><span class="nt">expected_output</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PROJECT_OK</span>
+
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">build-first</span>
+<span class="w">    </span><span class="nt">prompt</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Build the image and run it.</span>
+<span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">terminal_action</span>
+<span class="w">    </span><span class="nt">validation</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">docker run --rm cache-demo 2&gt;/dev/null | grep -qx 'app v1'</span>
+<span class="w">      </span><span class="nt">match_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">exact</span>
+<span class="w">      </span><span class="nt">expected_output</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">app v1</span>
+
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">modify-source</span>
+<span class="w">    </span><span class="nt">prompt</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Change the app, rebuild, and watch the cache behavior.</span>
+<span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">terminal_action</span>
+<span class="w">    </span><span class="nt">validation</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">docker run --rm cache-demo 2&gt;/dev/null | grep -qx 'app v2'</span>
+<span class="w">      </span><span class="nt">match_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">exact</span>
+<span class="w">      </span><span class="nt">expected_output</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">app v2</span>
+</code></pre></div>
+
+<p>This lab does not ask a trivia question. It makes the learner:</p>
+<ul>
+<li>build an image</li>
+<li>observe layer reuse</li>
+<li>understand cache invalidation</li>
+<li>explain why the order of instructions matters</li>
+</ul>
+<p>That is exactly the kind of activity this content system is designed to support.</p>
+<hr />
+<h2>11. When to add a new module instead of a new lab</h2>
+<p>Add a new module when the skill clearly changes.</p>
+<p>Examples:</p>
+<ul>
+<li>from running containers to building images</li>
+<li>from local containers to networking</li>
+<li>from networking to persistence</li>
+<li>from single services to multi-container apps</li>
+</ul>
+<p>Add a new lab when the skill remains in the same domain but needs a more specific practice exercise.</p>
+<hr />
+<h2>12. Final rule</h2>
+<p>If a learner can explain the concept and also prove it with a command, the content is good.</p>
+<p>If a learner can only repeat a definition, it is not yet strong lab content.</p>
+<p>That is the standard to aim for in this project.</p>
+</body>
+</html>

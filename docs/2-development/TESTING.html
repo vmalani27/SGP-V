@@ -1,0 +1,62 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Testing Guide — LabOps</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>Testing Guide — LabOps</h1>
+<p>This document describes the verification suite for LabOps Core (<code>core/</code>) and the curriculum content pipeline.</p>
+<hr />
+<h2>1. Go Unit &amp; Vet</h2>
+<pre><code>cd core
+go test -count=1 ./...
+go vet ./...</code></pre>
+<ul>
+<li><code>go test -count=1 ./...</code> runs all package tests under <code>core/internal/</code>, covering content sync/store, daemon lifecycle and log rotation (<code>daemon_test.go</code>), Docker/manifest helpers, HTTP server routes, static UI serving, user state persistence, and native orchestrator/proxy/WebSocket tests.</li>
+<li><code>go vet ./...</code> checks for static analysis issues; also verify Linux-specific PTY code with <code>GOOS=linux GOARCH=amd64 go vet ./...</code> when developing on Windows or macOS.</li>
+</ul>
+<hr />
+<h2>2. Content Validation</h2>
+<pre><code>python scripts/validate_content.py content-v2</code></pre>
+<ul>
+<li>Parses <code>content-v2/</code> YAML and Markdown, checks authoring standards (<a href="../../content-v2/LAB_AUTHORING_STANDARDS.md"><code>content-v2/LAB_AUTHORING_STANDARDS.md</code></a>), and validates schemas.</li>
+<li>Must pass before publishing or merging content changes.</li>
+</ul>
+<hr />
+<h2>3. Orchestrator &amp; WebSocket Regression Tests</h2>
+<pre><code>cd core
+go test -count=1 ./internal/orchestrator -run TestWebSocket</code></pre>
+<ul>
+<li>Verifies token validation and unknown-session close codes (<code>4001</code>, <code>4003</code>).</li>
+<li>Verifies WebSocket write-after-close safety (<code>TestWebSocketWriteAfterCloseIsDropped</code>) and timeout classification (<code>TestIsWebSocketTimeout</code>).</li>
+<li>Run <code>go test -count=1 ./internal/orchestrator</code> to also verify demo label resolution (<code>TestResolveTerminalTargetDemoByLabels</code>), batched open-port probing (<code>TestListeningPortsBatchesProbeInSingleExec</code>, <code>TestListeningPortsEmptyReturnsEmptyArray</code>, <code>TestDemoOpenPortsEndpoint</code>), HTTP proxy chunked/redirect behavior (<code>http_proxy_test.go</code>), claim parsing, image aliasing, and container reuse.</li>
+</ul>
+<hr />
+<h2>4. Local Smoke Verification (Optional)</h2>
+<pre><code># Start the daemon
+labops start
+
+# Check daemon &amp; Docker health
+curl http://localhost:3000/health
+
+# Check installed content version
+curl http://localhost:3000/api/local-content/version
+
+# Check stack status and logs
+labops status
+labops logs</code></pre>
+<hr />
+<h2>5. Pre-Merge Checklist</h2>
+<pre><code>cd core &amp;&amp; go test -count=1 ./... &amp;&amp; go vet ./...
+cd .. &amp;&amp; python scripts/validate_content.py content-v2</code></pre>
+<p>All commands above must exit with status <code>0</code>.</p>
+</body>
+</html>

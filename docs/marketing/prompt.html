@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>docs/marketing/prompt.md — LabOps Docs</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<p>To market this organically without sounding like a desperate SaaS pitch, you have to abandon the "feature-first" engineering mindset entirely. Engineers describe <em>specifications</em> (<code>Sysbox</code>, <code>Docker-in-Docker</code>, <code>Exit code assertion</code>); students experience <em>friction, insecurity, and fatigue</em>.</p>
+<p>Here is how you break down the product through the eyes of an actual learner, followed by an organic reveal strategy.</p>
+<hr />
+<h3>The Student Empathy Map</h3>
+<p>Before writing a single promotional sentence, look at what the student is actually experiencing before they ever discover your platform:</p>
+<ul>
+<li><strong>The Setup Wall (Day 1 Friction):</strong></li>
+<li><em>What they think:</em> "I tried installing Docker Desktop on my Windows laptop with 8GB of RAM. WSL2 threw an error about virtualization not being enabled in BIOS. Then Docker failed to start. I spent 4 hours troubleshooting my laptop instead of learning what a container even is. I felt stupid and gave up."</li>
+<li>
+<p><em>The realization:</em> The hardest part of DevOps for beginners isn't learning the CLI—it's that their machine is hostile to the tooling.</p>
+</li>
+<li>
+<p><strong>The "Copy-Paste" Illusion (Tutorial Hell):</strong></p>
+</li>
+<li><em>What they think:</em> "I finished a 6-hour YouTube video course on Docker and Git. I followed every command on screen. But yesterday, during an interview or practical test, I got an empty terminal and a broken <code>Dockerfile</code>—and I froze completely. I don't actually know this stuff."</li>
+<li>
+<p><em>The realization:</em> Passive video consumption creates a false sense of competence that collapses the moment there’s no script to copy.</p>
+</li>
+<li>
+<p><strong>The "Did I Break Something?" Anxiety:</strong></p>
+</li>
+<li><em>What they think:</em> "If I run <code>sudo rm -rf</code> or mess up a merge conflict, will I corrupt my personal files or break my local Git config? How do I know my container is actually configured properly if nothing crashes?"</li>
+<li><em>The realization:</em> Beginners need a safe sandbox where mistakes don't carry real-world consequences and where an automated system confirms they got it right.</li>
+</ul>
+<hr />
+<h3>Visual Concept Arts &amp; Reveal Visuals</h3>
+<p>Avoid generic 3D abstract spheres, corporate stock photos, or isometric vectors. Developers and tech students respond to <strong>tactile software proof</strong>:</p>
+<ul>
+<li><strong>Visual 1: The "Before vs. After" Terminal Split</strong></li>
+<li><em>Side A (The Reality):</em> A messy laptop screen filled with 12 StackOverflow tabs, a WSL2 error dialog (<code>0x80370102</code>), and an empty IDE. Caption: <em>"Hour 3 of trying to configure Docker Desktop on 8GB RAM."</em></li>
+<li>
+<p><em>Side B (Your Platform):</em> A clean browser window running an active terminal sandbox with a green pass badge: <code>[✓] Task 2: Container Port Forwarding Verified</code>. Caption: <em>"Second 10: Just typing commands."</em></p>
+</li>
+<li>
+<p><strong>Visual 2: The "Muscle Memory" Diagnostic Card</strong></p>
+</li>
+<li>
+<p>A GIF or short clip of a deliberate failure: the student inputs the wrong flag, the validation highlights the exact structural flaw (e.g., <em>Port 80 not exposed in host mapping</em>), they fix it, and the check turns green. This proves the system is an intelligent test harness, not just a static webpage.</p>
+</li>
+<li>
+<p><strong>Visual 3: The Architecture as a Badge of Honesty</strong></p>
+</li>
+<li>A minimalist, dark-mode terminal schematic showing how throwaway sandboxes work. Developers respect transparent engineering that admits, <em>"We don't touch your local machine; we spin up an isolated runtime in the background."</em></li>
+</ul>
+<hr />
+<h3>Organic LinkedIn Reveal Post (No Corporate Fluff)</h3>
+<p>This draft focuses on the exact problem of tutorial fatigue and local friction rather than manufacturing artificial hype:</p>
+<div class="codehilite"><pre><span></span><code>I spent months watching YouTube tutorials on Docker and Git, but the moment I opened an empty terminal, I froze.
+
+Most DevOps resources suffer from the same two problems:
+<span class="k">1.</span> You spend 4 hours debugging your own laptop (WSL errors, missing virtualization, port conflicts) before you even learn what a container is.
+<span class="k">2.</span> You follow along with a video, copy-paste commands that never fail, and realize later you built zero muscle memory.
+
+To fix this for myself, I built LabOps.
+
+It’s an interactive, browser-based learning environment for Git, Linux, and Docker:
+<span class="k">-</span><span class="w"> </span>Zero local setup: Drop directly into an isolated sandbox without installing engines or breaking your laptop.
+<span class="k">-</span><span class="w"> </span>Real terminal environments: You don't click multiple-choice quizzes; you execute commands in a real shell.
+<span class="k">-</span><span class="w"> </span>Automated validation: The harness inspects container states, ports, and branch structures to give you immediate pass/fail feedback.
+
+It's completely free, and I’m currently authoring real-world broken scenarios (not just the happy paths).
+
+Check it out here: [Link]
+If you're tired of tutorial hell, I’d love your feedback on how the labs feel.
+</code></pre></div>
+
+<hr />
+<h3>Non-Manufactured Organic Distribution Tactics</h3>
+<p>To gain traction beyond casual peer circles without paying for ads or spamming groups:</p>
+<ol>
+<li><strong>"Build in Public" Incident Reports:</strong>
+Don't post marketing slogans. Post about the gnarly engineering bugs you actually solved:</li>
+<li><em>"Why running nested Docker-in-Docker without Sysbox broke our filesystems."</em></li>
+<li>
+<p><em>"How host-to-VM clock drift broke JWT validation in our WebSocket terminal."</em>
+These technical post-mortems attract systems engineers, open-source contributors, and ambitious students who want to see under the hood.</p>
+</li>
+<li>
+<p><strong>Targeted Academic / Club Workshops:</strong>
+Host a 45-minute hands-on session ("Docker Without the Install Nightmares") for college student clubs or developer communities. Don't sell the platform; use it as the teaching workbench. If 30 students can complete 3 labs without asking for help with their Windows environments, word-of-mouth happens automatically.</p>
+</li>
+<li><strong>Open-Source the Curriculum / Scenarios:</strong>
+Keep your platform clean, but let students and peers contribute lab scenarios via Markdown/YAML in a public repository. When people contribute a lab, they organically advocate for the platform that runs it.</li>
+</ol>
+</body>
+</html>

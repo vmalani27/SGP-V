@@ -1,0 +1,119 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Development Guide — LabOps</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>Development Guide</h1>
+<p>This document describes the Go-native development workflow, component layout, and verification steps for LabOps.</p>
+<hr />
+<h2>1. Architecture Overview</h2>
+<p>LabOps runs as a single native Go daemon (<code>labops</code>) on port <code>3000</code> that embeds the static Next.js UI and serves all local HTTP and WebSocket routes. Docker Engine (with <code>sysbox-runc</code>) runs student lab/demo containers and the local Gitea companion (<code>labops-git-server</code> on port <code>3001</code>).</p>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>core/internal/daemon</code></td>
+<td>Composition root — starts the HTTP server, content sync loop, and PID/log management.</td>
+</tr>
+<tr>
+<td><code>core/internal/server</code></td>
+<td>HTTP mux, localhost CORS, static UI serving, local content/user routes, and <code>/git/*</code> reverse proxy.</td>
+</tr>
+<tr>
+<td><code>core/internal/orchestrator</code></td>
+<td>Native container lifecycle, exec/validation, port proxying, TTL sweepers, and WebSocket PTY terminal bridging.</td>
+</tr>
+<tr>
+<td><code>core/internal/content</code></td>
+<td>CDN syncer (polls <code>latest.json</code>, verifies SHA-256, extracts to <code>~/.labops/content</code>) and read-only store.</td>
+</tr>
+<tr>
+<td><code>core/internal/userstate</code></td>
+<td>Local file-locked JSON progress store (<code>~/.labops/user_state.json</code>).</td>
+</tr>
+<tr>
+<td><code>core/internal/ui</code></td>
+<td><code>//go:embed all:dist</code> handler serving the static Next.js export (<code>next-app/out/</code>).</td>
+</tr>
+<tr>
+<td><code>core/internal/platform</code> &amp; <code>dockerx</code></td>
+<td>OS/WSL2 detection, Docker CLI execution, and <code>sysbox-runc</code> checks.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>2. Building &amp; Running from Source</h2>
+<ol>
+<li>Install Go (1.22+) and Node.js/npm, and ensure both toolchains are on <code>PATH</code>.</li>
+<li>Ensure Docker Engine with <code>sysbox-runc</code> is running (inside WSL2 on Windows, or natively on Linux).</li>
+<li>Build the static UI and Go binary:
+<pre><code># Linux / WSL2 / macOS
+./core/build.sh        # current platform
+./core/build.sh all    # linux/amd64, darwin/amd64, windows/amd64</code></pre>
+<pre><code># Windows (PowerShell / cmd)
+.\core\build.bat
+.\core\build.bat all</code></pre>
+</li>
+<li>Start LabOps:
+<pre><code>./core/labops start    # Native Linux (inside WSL2, copy/symlink the binary to ext4 e.g. ~/.local/bin/labops first)
+.\core\labops.exe start</code></pre>
+</li>
+<li>Open <code>http://localhost:3000</code> in a browser.</li>
+</ol>
+
+<h3>Rebuild Workflow</h3>
+<ul>
+<li><strong>UI changes</strong> (<code>next-app/</code>): rebuild the static export (<code>npm --prefix next-app run build</code>), copy/rebuild the Go binary via <code>core/build.sh</code> or <code>core/build.bat</code> so <code>core/internal/ui/dist/</code> is re-embedded, and run <code>labops restart</code>.</li>
+<li><strong>Go source changes</strong> (<code>core/</code>): rebuild the binary and run <code>labops restart</code>.</li>
+<li><strong>Content changes</strong> (<code>content-v2/</code>): run <code>python scripts/validate_content.py content-v2</code>; published content bundles are picked up automatically by the daemon's sync loop (default <code>15m</code>) or manually via <code>labops update</code>.</li>
+</ul>
+<hr />
+<h2>3. Testing &amp; Verification</h2>
+<pre><code>cd core
+go test -count=1 ./...
+go vet ./...</code></pre>
+<pre><code>cd core
+go test -count=1 ./internal/orchestrator -run TestWebSocket</code></pre>
+<pre><code>python scripts/validate_content.py content-v2</code></pre>
+<hr />
+<h2>4. Building a Release Binary</h2>
+<p>Cross-compile from <code>core/</code> with explicit channel, registry, and CDN defaults injected via <code>ldflags</code>:</p>
+<pre><code>cd core
+$env:CGO_ENABLED='0'; $env:GOOS='linux'; $env:GOARCH='amd64'
+go build -ldflags="-s -w -X main.defaultChannel=dev -X main.defaultRegistry=public.ecr.aws/i9t1l0m7 -X main.defaultCDNURL=https://d3rqfqpemi0u1s.cloudfront.net" -trimpath -o labops-linux-amd64 .
+
+$env:CGO_ENABLED='0'; $env:GOOS='windows'; $env:GOARCH='amd64'
+go build -ldflags="-s -w -X main.defaultChannel=dev -X main.defaultRegistry=public.ecr.aws/i9t1l0m7 -X main.defaultCDNURL=https://d3rqfqpemi0u1s.cloudfront.net" -trimpath -o labops-windows-amd64.exe .</code></pre>
+<p>The resulting binary is statically linked (<code>CGO_ENABLED=0</code>) with no runtime language dependencies.</p>
+<hr />
+<h2>5. Authoring Content</h2>
+<ol>
+<li>Author courses, modules, chapters, and labs under <code>content-v2/courses/&lt;course-id&gt;/...</code> following <a href="../../content-v2/LAB_AUTHORING_STANDARDS.md"><code>content-v2/LAB_AUTHORING_STANDARDS.md</code></a>.</li>
+<li>Run <code>python scripts/validate_content.py content-v2</code> and fix any errors.</li>
+<li>Commit and push changes; CI validates and publishes versioned curriculum bundles to S3/CloudFront.</li>
+</ol>
+<hr />
+<h2>6. Runtime Constraints &amp; Defaults</h2>
+<ul>
+<li><strong>Loopback daemon binding &amp; log rotation</strong>: the daemon binds to <code>127.0.0.1:3000</code> and rotates <code>~/.labops/daemon.log</code> every <code>1h</code> or at <code>2 MB</code> to <code>daemon.log.old</code>.</li>
+<li><strong>Local-only user state</strong>: student enrollment and progress are stored in <code>~/.labops/user_state.json</code>.</li>
+<li><strong>Sysbox required</strong>: lab and demo containers require <code>sysbox-runc</code> on WSL2 or native Linux; startup fails if Sysbox is missing.</li>
+<li><strong>WebSocket idle deadline</strong>: <code>/ws/terminal</code> uses a 60s read deadline (the UI sends keepalive pings every 15s) and terminates only the WebSocket attach client on disconnect, leaving <code>tmux</code> running.</li>
+<li><strong>Container TTLs</strong>: background sweepers reclaim running labs after <code>40m</code> (<code>LAB_TIMEOUT_MINUTES</code>) and demos after <code>30m</code> (<code>DEMO_TIMEOUT_MINUTES</code>).</li>
+</ul>
+</body>
+</html>

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>System Architecture — LabOps</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>LabOps System Architecture &amp; Delivery Reference</h1>
+<p>Technical reference for the LabOps Go-native runtime, artifact delivery pipeline, and interactive lab execution flow.</p>
+<hr />
+<h2>Technical Baseline</h2>
+<ol>
+<li><strong>Digest-Verified Image &amp; Content Sync</strong>:
+<ul>
+<li>In <a href="../../core/internal/updater/update.go"><code>core/internal/updater/update.go</code></a> and <a href="../../core/internal/lifecycle/start.go"><code>core/internal/lifecycle/start.go</code></a>, managed images are pulled by immutable digest (<code>repo@sha256:...</code> via <code>dockerx.PullImageWithDigest</code>) when a digest is present in the release manifest, then tagged locally with <code>SyncImageTags</code>.</li>
+<li>In <a href="../../core/internal/content/syncer.go"><code>core/internal/content/syncer.go</code></a>, the background sync loop polls <code>latest.json</code>, downloads <code>content.tar.gz</code>, verifies <code>artifact_sha256</code> and per-file SHA-256 hashes against <code>manifest.json</code>, and updates <code>~/.labops/content</code>.</li>
+</ul>
+</li>
+<li><strong>Gitea Companion</strong>:
+<ul>
+<li><code>git-server</code> runs <code>public.ecr.aws/i9t1l0m7/labops-git-server:latest</code> on host port <code>3001</code> (container port <code>3000</code>) and is reverse-proxied at <code>/git/*</code> by the Go daemon.</li>
+</ul>
+</li>
+<li><strong>Sysbox Required for Lab Containers</strong>:
+<ul>
+<li>Windows selects a WSL2 Linux distro with <code>systemd</code> and Docker Engine; native Linux uses its local Docker Engine.</li>
+<li>Lab and demo containers always use <code>--runtime sysbox-runc</code>. If Sysbox is unavailable, startup fails fast without a privileged fallback.</li>
+</ul>
+</li>
+</ol>
+<hr />
+<h2>View 1: System Deployment &amp; Runtime Topology</h2>
+<pre><code>flowchart TB
+    subgraph Host ["User Host Machine (Windows + WSL2 / Native Linux)"]
+        Daemon["LabOps Go Daemon (:3000)<br/>Embedded Next.js UI + Orchestrator + Content Sync"]
+
+        subgraph Storage ["Persistent Local Storage (~/.labops)"]
+            UserState["~/.labops/user_state.json"]
+            ContentDir["~/.labops/content"]
+            GitDataDir["~/.labops/git-data"]
+        end
+
+        subgraph DockerHost ["Docker Engine Daemon (dockerd)"]
+            subgraph BridgeNet ["Docker Bridge Network: labops-net"]
+                GitServer["Git Server (Gitea)<br/>Container :3000 &lt;-&gt; Host :3001"]
+                SysboxLab["Student Lab / Demo Container<br/>Runtime: sysbox-runc<br/>systemd + optional nested dockerd"]
+            end
+        end
+    end
+
+    Browser["User Web Browser"] --&gt;|"HTTP / WS (:3000)"| Daemon
+    Daemon --&gt;|"Read/Write"| UserState
+    Daemon --&gt;|"Sync &amp; Serve"| ContentDir
+    Daemon --&gt;|"/git/* Reverse Proxy"| GitServer
+    Daemon --&gt;|"docker CLI / exec PTY"| SysboxLab
+    GitDataDir -.-&gt;|"Bind Mount /data"| GitServer
+    SysboxLab -.-&gt;|"http://git-server:3000"| GitServer</code></pre>
+<hr />
+<h2>View 2: Release, Publishing &amp; Artifact Delivery</h2>
+<pre><code>flowchart LR
+    subgraph GitHub ["GitHub Actions CI"]
+        BuildContent["Validate &amp; Pack Content<br/>validate_content.py + generate_manifest.py"]
+        BuildImages["Build Multi-arch Lab Images<br/>docker buildx"]
+        GenManifest["Assemble Release Manifest<br/>generate_release_manifest.py"]
+        CompileCore["Cross-Compile Go Binary + Embedded UI<br/>(Linux / macOS / Windows)"]
+    end
+
+    subgraph Cloud ["Distribution (AWS)"]
+        ECRLabs["Amazon ECR Public<br/>labops-ubuntu, labops-centos, labops-docker*, labops-git-server"]
+        RelManifest["S3 + CloudFront<br/>/releases/{channel}.json &amp; /latest.json"]
+        ContentTar["S3 + CloudFront<br/>/published/{version}/content.tar.gz"]
+        CoreBinaries["S3 + CloudFront<br/>/downloads/labops-*"]
+    end
+
+    subgraph Client ["Client Machine"]
+        LabOps["LabOps Go Daemon"]
+        LocalContent["~/.labops/content"]
+        LocalImages["Local Docker Cache"]
+    end
+
+    BuildContent --&gt; GenManifest
+    BuildImages --&gt; ECRLabs
+    BuildImages --&gt; GenManifest
+    GenManifest --&gt; RelManifest
+    BuildContent --&gt; ContentTar
+    CompileCore --&gt; CoreBinaries
+
+    LabOps --&gt;|"Poll manifest"| RelManifest
+    LabOps --&gt;|"Pull by digest"| ECRLabs --&gt; LocalImages
+    LabOps --&gt;|"Verify SHA-256 &amp; extract"| ContentTar --&gt; LocalContent</code></pre>
+<hr />
+<h2>View 3: Interactive Lab Execution &amp; Session Lifecycle</h2>
+<pre><code>sequenceDiagram
+    autonumber
+    actor Student as Student Browser
+    participant Server as LabOps Daemon (:3000)
+    participant Orch as Go Orchestrator (in-process)
+    participant Docker as Docker Engine / Sysbox
+    participant Lab as Lab Container (tmux)
+    participant Gitea as Gitea (git-server:3000)
+
+    Student-&gt;&gt;Server: GET /courses/... (embedded UI + /api/local-content/*)
+    Server--&gt;&gt;Student: Render UI from ~/.labops/content
+
+    Student-&gt;&gt;Server: POST /labs {image, setup, ...}
+    Server-&gt;&gt;Orch: Dispatch POST /labs
+    Orch-&gt;&gt;Docker: Inspect or pull lab image
+    Orch-&gt;&gt;Docker: docker run --runtime sysbox-runc
+    Docker--&gt;&gt;Lab: Boot systemd (+ nested dockerd if present)
+    Orch-&gt;&gt;Lab: Run setup commands &amp; activate lab
+    Orch--&gt;&gt;Student: 200 OK {session_id, container_name}
+
+    Student-&gt;&gt;Orch: WebSocket connect /ws/terminal
+    Student-&gt;&gt;Orch: First message {"type":"auth","token":...}
+    Orch-&gt;&gt;Orch: Verify shared secret &amp; resolve container
+    Orch-&gt;&gt;Lab: Attach PTY to tmux session (lab or demo)
+    Lab--&gt;&gt;Student: Interactive xterm.js shell stream
+
+    Student-&gt;&gt;Lab: git push origin main
+    Lab-&gt;&gt;Gitea: HTTP POST http://git-server:3000/... (labops-net)
+    Gitea--&gt;&gt;Lab: 200 OK</code></pre>
+</body>
+</html>

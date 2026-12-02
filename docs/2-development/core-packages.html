@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Core Packages — LabOps</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>Core Packages — LabOps</h1>
+<p>A concise map of the <code>core/internal/</code> packages that compose the native Go binary (<code>labops</code>). All internal packages live under the module root <code>core/</code> (module path <code>labops</code>).</p>
+<hr />
+<h2>Package Hierarchy</h2>
+<pre>core/
+├── main.go                 # command dispatch, default ldflags vars, exit codes
+├── commands.go             # thin Run* adapters delegating to internal/commands
+├── build.sh / build.bat    # cross-platform UI + Go binary build scripts
+└── internal/
+    ├── cliio/              # Windows-safe stdout/stderr output helpers
+    ├── commands/           # top-level CLI use-case runner
+    ├── config/             # runtime config resolution + ~/.labops paths + install state
+    ├── content/            # CloudFront/CDN content syncer + read-only store
+    ├── daemon/             # detached _daemon process, PID/log files, HTTP server startup
+    ├── diagnostics/        # labops doctor system &amp; runtime checks
+    ├── dockerx/            # Docker CLI runner, WSL2/Sysbox probes, image drift &amp; pulls
+    ├── health/             # local HTTP endpoint polling
+    ├── lifecycle/          # start, restart, stop, status, logs workflows
+    ├── manifest/           # release manifest parsing and managed image resolution
+    ├── orchestrator/       # native container lifecycle, exec/validate, WS PTY terminal
+    ├── platform/           # OS, WSL2, console, process, and bootstrap helpers
+    ├── server/             # HTTP mux, localhost CORS, API/WS/Git handlers
+    ├── setup/              # labops setup prerequisite provisioning
+    ├── ui/                 # //go:embed all:dist static Next.js export handler
+    ├── updater/            # labops update &amp; labops version flows
+    └── userstate/          # file-locked ~/.labops/user_state.json store</pre>
+<hr />
+<h2>daemon (<code>core/internal/daemon/daemon.go</code>)</h2>
+<ul>
+<li>Hosts the background <code>_daemon</code> process spawned by <code>labops start</code>.</li>
+<li>Starts the HTTP server bound to loopback <code>127.0.0.1:3000</code> (port overridable via <code>LABOPS_API_PORT</code>).</li>
+<li>Runs the background curriculum sync loop every <code>SYNC_INTERVAL</code> (default <code>15m</code>) and forwards sync logs into the rotating daemon log.</li>
+<li>Writes PID metadata to <code>~/.labops/daemon.pid</code> and logs to <code>~/.labops/daemon.log</code> (rotated every <code>1h</code> or at <code>2 MB</code> to <code>~/.labops/daemon.log.old</code>).</li>
+<li>Handles graceful shutdown on <code>SIGINT</code> and <code>SIGTERM</code>.</li>
+</ul>
+<hr />
+<h2>server (<code>core/internal/server/server.go</code>)</h2>
+<ul>
+<li>Serves the embedded Next.js static UI at <code>/</code> and dynamic route shells.</li>
+<li>Handles <code>/api/local-content/*</code> from the local content store and <code>/api/user/*</code> from the user-state store.</li>
+<li>Mounts the native orchestrator handler at <code>/health</code>, <code>/labs</code>, <code>/demos</code>, <code>/schemas</code>, and <code>/ws</code>.</li>
+<li>Reverse-proxies <code>/git/*</code> to the local Gitea container on <code>http://localhost:3001</code>.</li>
+</ul>
+<hr />
+<h2>orchestrator (<code>core/internal/orchestrator/</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>config.go</code></td>
+<td>Reads <code>ORCHESTRATOR_SECRET</code>, <code>ALLOWED_ORCHESTRATOR_SECRETS</code>, <code>LAB_PREFIX</code>, <code>DEMO_PREFIX</code>, <code>LABOPS_NETWORK</code>, <code>MAX_CONCURRENT_LABS</code>, <code>LAB_TIMEOUT_MINUTES</code>, <code>DEMO_TIMEOUT_MINUTES</code>, and <code>IMAGE_CHECK_INTERVAL_SECONDS</code>.</td>
+</tr>
+<tr>
+<td><code>service.go</code></td>
+<td>Session recovery from container labels, per-key provisioning locks, image status checks, container eviction, demo terminal attachment ref-counting, and TTL sweepers (40m labs, 30m demos).</td>
+</tr>
+<tr>
+<td><code>http.go</code> / <code>http_proxy.go</code></td>
+<td>REST endpoints for labs and demos (including <code>GET /labs/{session_id}/open-ports</code> and <code>GET /demos/{name}/open-ports</code>), exec/inspect/validate, and in-container HTTP port proxying with <code>curl --raw</code> chunked decoding and root-relative redirect rewriting.</td>
+</tr>
+<tr>
+<td><code>docker.go</code></td>
+<td>Container creation with <code>--runtime sysbox-runc</code>, exec helpers, lab activation, and batched listening-port discovery (<code>openCandidatePorts</code>).</td>
+</tr>
+<tr>
+<td><code>websocket.go</code></td>
+<td>RFC 6455 WebSocket upgrade, first-message secret auth, lab/demo resolution, <code>tmux</code> PTY attach, coalesced resize handling, 60s idle read deadline, and per-connection ref-counted/pidfile teardown.</td>
+</tr>
+<tr>
+<td><code>pty_linux.go</code> / <code>pty_other.go</code></td>
+<td>Platform-specific PTY allocation and resize for <code>docker exec -it</code>.</td>
+</tr>
+<tr>
+<td><code>native_test.go</code> / <code>http_proxy_test.go</code> / <code>websocket_test.go</code></td>
+<td>Unit and regression tests for auth, image resolution, container reuse, open-port probing, HTTP proxy chunked/redirect handling, and WebSocket framing/close behavior.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>content (<code>core/internal/content/</code>)</h2>
+<ul>
+<li><strong>Syncer</strong> (<code>syncer.go</code>): polls the CDN (<code>latest.json</code>) every <code>SYNC_INTERVAL</code> with ETag support, downloads <code>content.tar.gz</code>, verifies <code>artifact_sha256</code> and per-file SHA-256 digests, and atomically updates <code>~/.labops/content</code> (or <code>LABOPS_CONTENT_DIR</code>).</li>
+<li><strong>Store</strong> (<code>store.go</code>): read-only content store serving catalog, courses, chapters, assets, and lab config/instructions/tasks via <code>/api/local-content/*</code>.</li>
+</ul>
+<hr />
+<h2>userstate (<code>core/internal/userstate/</code>)</h2>
+<ul>
+<li>Persists <code>~/.labops/user_state.json</code> with atomic file updates and lock protection.</li>
+<li>Backs <code>/api/user/state</code>, <code>/api/user/enroll</code>, and <code>/api/user/progress</code>.</li>
+</ul>
+<hr />
+<h2>ui (<code>core/internal/ui/ui.go</code>)</h2>
+<ul>
+<li>Uses <code>//go:embed all:dist</code> to embed the static Next.js export (<code>next-app/out/</code>) directly in the <code>labops</code> binary.</li>
+<li>Resolves static HTML and Next.js RSC <code>.txt</code> payloads for dynamic course, chapter, and lab routes.</li>
+</ul>
+<hr />
+<h2>commands, lifecycle, diagnostics, dockerx, platform, setup, updater</h2>
+<ul>
+<li><code>commands/</code> dispatches <code>start</code>, <code>stop</code>, <code>restart</code>, <code>status</code>, <code>logs</code>, <code>update</code>, <code>version</code>, <code>doctor</code>, <code>setup</code>, and <code>_daemon</code>.</li>
+<li><code>lifecycle/</code> manages Gitea startup, image preloading/drift checks, daemon lifecycle, and status/logs output.</li>
+<li><code>diagnostics/</code> &amp; <code>platform/</code> run hardware virtualization, RAM/disk, WSL2/Linux Docker Engine, Sysbox, and port 3000 checks.</li>
+<li><code>dockerx/</code> executes Docker commands natively on Linux or via <code>wsl.exe -d &lt;distro&gt;</code> on Windows, and enforces WSL2 <code>Seccomp_filters</code> and <code>sysbox-runc</code> availability.</li>
+</ul>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LabOps Core Developer Guide — LabOps</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>LabOps Core Developer Guide (<code>core/</code>)</h1>
+<p><strong>LabOps Core</strong> (<code>core/</code>) is the native Go control plane and CLI for LabOps. It compiles to the single <code>labops</code> binary (<code>labops.exe</code> on Windows) that embeds the static Next.js UI, manages local storage under <code>~/.labops</code>, serves the HTTP and WebSocket APIs, and orchestrates Docker/Sysbox lab containers.</p>
+<hr />
+<h2>1. What LabOps Core Owns</h2>
+<ul>
+<li>CLI command dispatch and exit codes (<code>start</code>, <code>stop</code>, <code>restart</code>, <code>status</code>, <code>logs</code>, <code>update</code>, <code>version</code>, <code>doctor</code>, <code>setup</code>, and internal <code>_daemon</code>).</li>
+<li>Local configuration resolution, install state, and <code>~/.labops</code> persistence (<code>daemon.pid</code>, rotating <code>daemon.log</code> / <code>daemon.log.old</code>, <code>user_state.json</code>, <code>content/</code>, <code>git-data/</code>).</li>
+<li>Background curriculum synchronization from CloudFront/S3 (<code>latest.json</code> + SHA-256 verified tarballs).</li>
+<li>Embedded static Next.js frontend serving at <code>/</code> on loopback <code>127.0.0.1:3000</code>.</li>
+<li>Local HTTP routes for <code>/api/local-content/*</code>, <code>/api/user/*</code>, <code>/health/*</code>, <code>/labs/*</code>, <code>/demos/*</code>, <code>/schemas/*</code>, and <code>/git/*</code> (including open-port discovery and container HTTP port proxying).</li>
+<li>Interactive WebSocket terminal PTY bridge at <code>/ws/terminal</code> attaching to container <code>tmux</code> sessions.</li>
+<li>Host integration for Windows (WSL2), native Linux, Docker Engine, and <code>sysbox-runc</code> enforcement.</li>
+<li>Release manifest checks, image digest drift reconciliation, and <code>labops-git-server</code> container lifecycle.</li>
+</ul>
+<hr />
+<h2>2. Module Layout &amp; Root-File Rule</h2>
+<pre>core/
+├── go.mod                  # module labops (go 1.22)
+├── go.sum
+├── main.go                 # defaultChannel / defaultRegistry / defaultCDNURL ldflags vars, dispatch
+├── commands.go             # thin Run* adapters delegating to internal/commands
+├── build.sh / build.bat    # UI export + Go cross-compilation scripts
+└── internal/
+    ├── cliio/              # Windows-safe stdout/stderr helpers
+    ├── commands/           # CLI use-case entrypoints
+    ├── config/             # runtime Config + install state + ~/.labops paths
+    ├── content/            # CDN syncer + read-only content store
+    ├── daemon/             # PID/log management and _daemon HTTP server runner
+    ├── diagnostics/        # labops doctor checks
+    ├── dockerx/            # Docker CLI runner, WSL2/Sysbox detection, image helpers
+    ├── health/             # endpoint polling helpers
+    ├── lifecycle/          # start, restart, stop, status, logs workflows
+    ├── manifest/           # release manifest + image catalog helpers
+    ├── orchestrator/       # container lifecycle, validation exec, WS PTY terminal
+    ├── platform/           # OS, WSL2, console, process, and bootstrap primitives
+    ├── server/             # HTTP router, CORS middleware, API/WS/Git handlers
+    ├── setup/              # prerequisite setup actions
+    ├── ui/                 # embedded next-app/out static assets
+    ├── updater/            # update and version flows
+    └── userstate/          # ~/.labops/user_state.json store</pre>
+<p>Files at the root of <code>core/</code> (<code>main.go</code> and <code>commands.go</code>) are strictly a composition root: they declare build-time <code>ldflags</code> defaults, parse top-level commands, invoke <code>internal/commands</code>, and set the exit code. Domain workflows live inside <code>core/internal/</code>.</p>
+<hr />
+<h2>3. Command-to-Package Map</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Root adapter</th>
+<th>Internal entrypoint</th>
+<th>Primary packages</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>labops start</code></td>
+<td><code>RunStart</code></td>
+<td><code>commands.Start</code></td>
+<td><code>lifecycle</code>, <code>dockerx</code>, <code>manifest</code>, <code>daemon</code>, <code>platform</code></td>
+</tr>
+<tr>
+<td><code>labops stop</code></td>
+<td><code>RunStop</code></td>
+<td><code>commands.Stop</code></td>
+<td><code>lifecycle</code>, <code>dockerx</code>, <code>daemon</code></td>
+</tr>
+<tr>
+<td><code>labops restart</code></td>
+<td><code>RunRestart</code></td>
+<td><code>commands.Restart</code></td>
+<td><code>commands.Start</code>, <code>commands.Stop</code></td>
+</tr>
+<tr>
+<td><code>labops status</code></td>
+<td><code>RunStatus</code></td>
+<td><code>commands.Status</code></td>
+<td><code>lifecycle</code>, <code>daemon</code>, <code>dockerx</code></td>
+</tr>
+<tr>
+<td><code>labops logs</code></td>
+<td><code>RunLogs</code></td>
+<td><code>commands.Logs</code></td>
+<td><code>lifecycle</code>, <code>daemon</code>, <code>dockerx</code></td>
+</tr>
+<tr>
+<td><code>labops update</code></td>
+<td><code>RunUpdate</code></td>
+<td><code>commands.Update</code></td>
+<td><code>updater</code>, <code>content</code>, <code>manifest</code>, <code>dockerx</code>, <code>config</code></td>
+</tr>
+<tr>
+<td><code>labops version</code></td>
+<td><code>RunVersion</code></td>
+<td><code>commands.Version</code></td>
+<td><code>updater</code>, <code>config</code>, <code>content</code></td>
+</tr>
+<tr>
+<td><code>labops doctor</code></td>
+<td><code>RunDoctor</code></td>
+<td><code>commands.Doctor</code></td>
+<td><code>diagnostics</code>, <code>platform</code>, <code>dockerx</code></td>
+</tr>
+<tr>
+<td><code>labops setup</code></td>
+<td><code>RunSetup</code></td>
+<td><code>commands.Setup</code></td>
+<td><code>setup</code>, <code>platform</code>, <code>updater</code></td>
+</tr>
+<tr>
+<td><code>labops _daemon</code></td>
+<td><code>RunDaemon</code></td>
+<td><code>commands.Daemon</code></td>
+<td><code>daemon</code>, <code>server</code>, <code>orchestrator</code>, <code>content</code>, <code>userstate</code>, <code>ui</code></td>
+</tr>
+</tbody>
+</table>
+<p>The internal <code>_daemon</code> subcommand must remain available to the detached background process spawned by <code>labops start</code>.</p>
+<hr />
+<h2>4. Build Invariants</h2>
+<ul>
+<li>Module path: <code>module labops</code> (Go <code>1.22</code>).</li>
+<li>Distributed binary names: <code>labops-linux-amd64</code>, <code>labops-darwin-amd64</code>, <code>labops-windows-amd64.exe</code>.</li>
+<li>Compile-time <code>ldflags</code> targets: <code>main.defaultChannel</code>, <code>main.defaultRegistry</code>, <code>main.defaultCDNURL</code>.</li>
+<li>Build flags: <code>CGO_ENABLED=0</code> and <code>-trimpath</code> from <code>core/</code>.</li>
+<li>Runtime isolation: lab and demo containers always run with <code>--runtime sysbox-runc</code>; startup fails fast if Sysbox is missing or unavailable.</li>
+</ul>
+<hr />
+<h2>5. Verification</h2>
+<pre><code>cd core
+go test -count=1 ./...
+go vet ./...</code></pre>
+<p>Cross-build check (PowerShell):</p>
+<pre><code>cd core
+$env:CGO_ENABLED = '0'
+$env:GOOS = 'linux';   $env:GOARCH = 'amd64'; go build -trimpath -o labops-linux-amd64 .
+$env:GOOS = 'darwin';  $env:GOARCH = 'amd64'; go build -trimpath -o labops-darwin-amd64 .
+$env:GOOS = 'windows'; $env:GOARCH = 'amd64'; go build -trimpath -o labops-windows-amd64.exe .</code></pre>
+</body>
+</html>

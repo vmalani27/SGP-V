@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Content Pipeline — LabOps</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>Content Pipeline (<code>content-v2/</code>)</h1>
+<p>End-to-end reference for the LabOps curriculum system: how <code>content-v2/</code> is structured, validated, packaged for CloudFront/S3, synced by the <code>labops</code> Go daemon into <code>~/.labops/content</code>, and served to the embedded Next.js UI.</p>
+<hr />
+<h2>Runtime Architecture</h2>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Validator</td>
+<td><code>scripts/validate_content.py</code> (CI gate and local authoring check)</td>
+</tr>
+<tr>
+<td>Publisher</td>
+<td>CI + <code>scripts/generate_manifest.py</code> → S3/CloudFront (<code>latest.json</code> + <code>published/{version}/...</code>)</td>
+</tr>
+<tr>
+<td>Content Syncer</td>
+<td><code>core/internal/content/syncer.go</code> — polls <code>latest.json</code>, verifies SHA-256, extracts to <code>~/.labops/content</code></td>
+</tr>
+<tr>
+<td>Local Content Store</td>
+<td><code>core/internal/content/store.go</code> + <code>server/handlers_content.go</code> — serves <code>/api/local-content/*</code></td>
+</tr>
+<tr>
+<td>UI</td>
+<td>Embedded Next.js static export (<code>next-app/</code>) fetching catalog, chapters, and labs from <code>/api/local-content/*</code></td>
+</tr>
+<tr>
+<td>Go Orchestrator</td>
+<td><code>core/internal/orchestrator/</code> — manages Sysbox lab/demo containers, <code>exec</code> validation, and <code>/ws/terminal</code> PTY sessions</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>Data Flow</h2>
+<pre><code>content-v2/ (canonical source for authoring)
+    │
+    └──&gt; CI (.github/workflows/)
+           validate_content.py → generate_manifest.py → S3 + CloudFront
+           (latest.json + published/{version}/{content.tar.gz, manifest.json})
+           │
+           ▼
+LabOps Go Daemon (:3000)
+    ├── Content Syncer (core/internal/content/syncer.go)
+    │     1. Poll latest.json (startup + SYNC_INTERVAL, default 15m)
+    │     2. Download published/{version}/content.tar.gz + manifest.json
+    │     3. Verify artifact_sha256 (uncompressed tar) + per-file SHA-256
+    │     4. Extract atomically to ~/.labops/content
+    │
+    ├── Embedded Next.js UI &lt;-&gt; /api/local-content/* &amp; /api/user/*
+    │     Serves catalog, TOC, chapters, lab instructions, tasks, and local progress
+    │
+    └── Go Orchestrator &lt;-&gt; Docker Engine + Sysbox
+          POST /labs, POST /demos, POST /labs/{id}/exec, WS /ws/terminal</code></pre>
+<hr />
+<h2>1. Canonical Folder Layout</h2>
+<pre><code>content-v2/
+  index.json                                # course catalog
+  environments/
+    {name}.yaml                             # shared env defs (docker-basic, linux-basic, ...)
+  courses/{course-id}/
+    course.yaml                             # course TOC — ordered module refs
+    modules/{module-id}/
+      module.yaml                           # module TOC — ordered `items`
+      chapters/{chapter-id}.md              # theory markdown
+      labs/{lab-id}/
+        lab.yaml                            # tasks + environment reference
+        instructions.md                     # lab intro markdown</code></pre>
+<hr />
+<h2>2. File Templates</h2>
+<h3><code>index.json</code> — course catalog</h3>
+<pre><code>{
+  "version": "2.0",
+  "courses": [
+    {
+      "id": "git-fundamentals",
+      "title": "Git Fundamentals",
+      "description": "From your first commit to advanced branching strategies and CI/CD integration.",
+      "level": "beginner"
+    }
+  ]
+}</code></pre>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>version</code></td>
+<td>yes</td>
+<td><code>"2.0"</code></td>
+</tr>
+<tr>
+<td><code>courses[].id</code></td>
+<td>yes</td>
+<td>lowercase alphanumeric + hyphens; unique</td>
+</tr>
+<tr>
+<td><code>courses[].title</code></td>
+<td>yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>courses[].description</code></td>
+<td>yes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>courses[].level</code></td>
+<td>yes</td>
+<td><code>beginner</code> | <code>intermediate</code> | <code>advanced</code></td>
+</tr>
+</tbody>
+</table>
+
+<h3><code>courses/{id}/course.yaml</code> — course TOC</h3>
+<pre><code>id: git-fundamentals
+title: Git Fundamentals
+description: From your first commit to advanced branching strategies and CI/CD integration.
+level: beginner
+modules:
+  - git-basics
+  - branching-history
+  - remote-collaboration
+  - complete-workflow</code></pre>
+
+<h3><code>courses/{id}/modules/{mod}/module.yaml</code> — module TOC</h3>
+<pre><code>id: git-basics
+title: Git Basics
+description: Learn the core concepts of version control and Git basics.
+order: 1
+items:
+  - type: chapter
+    id: chapter-1
+  - type: lab
+    id: lab-1</code></pre>
+<p><code>items</code> defines the linear learning path; chapters and labs interleave in exact display order.</p>
+
+<h3><code>chapters/{id}.md</code> — theory markdown &amp; <code>:::terminal-demo</code></h3>
+<p>Plain Markdown. The first <code>#</code> heading provides the chapter title when omitted in <code>module.yaml</code>. Chapters can embed a live disposable terminal block:</p>
+<pre><code>:::terminal-demo
+id: container-lifecycle          # REQUIRED — labels the demo container
+image: labops-docker:latest
+pre_pull:
+  - alpine:latest
+state:                            # optional live state chip in the header
+  label: demo container
+  command: docker inspect -f '{{.State.Status}}' demo 2&gt;/dev/null || echo "not created"
+steps:                            # ordered, guided click-to-insert commands
+  - id: create-demo
+    label: Create and start the container
+    run: docker run -d --name demo alpine:latest sleep 300
+    expect: |
+      A long container ID is printed; the state chip flips to `running`.
+:::</code></pre>
+<p>Each distinct <code>id</code> maps to one demo container per user, reused across slides in a chapter (preserving the <code>demo</code> tmux session and scrollback) and reclaimed after 30 minutes by the orchestrator's demo TTL sweeper.</p>
+
+<h3><code>labs/{lab-id}/lab.yaml</code> — lab definition</h3>
+<pre><code>id: lab-1
+title: Hello World Container
+difficulty: beginner
+estimated_time: 10
+xp: 50
+tags: [docker, containers, fundamentals]
+objectives:
+  - Inspect the local image cache
+  - Run a simple container
+environment: docker-basic
+tasks:
+  - id: access-daemon
+    title: Can you access the Docker daemon?
+    prompt: Check whether the current user can reach the Docker daemon.
+    type: multiple_choice
+    options: [Yes, No]
+    validation:
+      expected_answer: "No"
+    error_message: Docker should refuse the connection for now.
+    hint: Run `docker ps` and inspect the permission error.
+
+  - id: count-images
+    title: Count images
+    prompt: Ensure two images are loaded in the lab environment.
+    type: terminal_action
+    validation:
+      expected_exit_code: 0
+      command: "docker images -q | wc -l | tr -d ' ' | grep -qx 2"
+
+completion:
+  required_tasks: all</code></pre>
+
+<h4>Task types</h4>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>What the student does</th>
+<th>Required <code>validation</code> fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>multiple_choice</code></td>
+<td>picks from <code>options</code></td>
+<td><code>expected_answer</code> (static) or <code>command</code> (dynamic)</td>
+</tr>
+<tr>
+<td><code>terminal_action</code></td>
+<td>runs commands, clicks Check Answer</td>
+<td><code>command</code> + (<code>expected_exit_code</code> or <code>expected_output</code>)</td>
+</tr>
+<tr>
+<td><code>port_check</code></td>
+<td>checks a listening service</td>
+<td><code>command</code></td>
+</tr>
+<tr>
+<td><code>file_check</code></td>
+<td>creates or edits a file</td>
+<td><code>path</code> + <code>contains</code></td>
+</tr>
+</tbody>
+</table>
+
+<h4><code>validation.match_type</code></h4>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>contains</code> (default)</td>
+<td>expected string is a substring of trimmed output</td>
+</tr>
+<tr>
+<td><code>exact</code></td>
+<td>output matches exactly (after trimming)</td>
+</tr>
+<tr>
+<td><code>regex</code></td>
+<td>regex match on trimmed output</td>
+</tr>
+<tr>
+<td><code>line_count</code></td>
+<td>output has exactly N lines</td>
+</tr>
+</tbody>
+</table>
+<p>When <code>expected_exit_code</code> is present, pass/fail is evaluated by command exit code and <code>match_type</code> is ignored.</p>
+
+<h3><code>environments/{name}.yaml</code></h3>
+<pre><code># docker-basic.yaml
+base_image: "labops-docker:latest"
+pre_pull:
+  - nginx:alpine
+  - alpine:latest</code></pre>
+<hr />
+<h2>3. Validation &amp; Manifest Packaging</h2>
+<ol>
+<li>Run <code>python scripts/validate_content.py content-v2</code> (exit codes: <code>0</code> pass, <code>1</code> validation errors, <code>2</code> usage error).</li>
+<li>CI runs <code>python scripts/generate_manifest.py content-v2/ out/</code> to emit:
+<pre><code>latest.json                         # {version, artifact_sha256, published_at}
+published/{version}/content.tar.gz  # deterministic tar (mtime 0, uid/gid 0, mode 0644)
+published/{version}/manifest.json   # {version, files: [{path, sha256}]}</code></pre>
+</li>
+<li><code>artifact_sha256</code> is always the SHA-256 of the <strong>uncompressed</strong> tar stream so deterministic builds match across generator and Go syncer.</li>
+</ol>
+<hr />
+<h2>4. Runtime Serving &amp; Validation Flow</h2>
+<ul>
+<li>The Next.js UI fetches catalog, course structure, chapters, lab instructions, lab configs, and tasks from <code>/api/local-content/*</code> (backed by <code>core/internal/content/store.go</code>).</li>
+<li>Lab startup sends <code>{user_id, course_id, module_id, lab_id, image, apt_packages, pre_pull, setup}</code> to <code>POST /labs</code> (or resumes via <code>GET /labs/by_key</code>).</li>
+<li>Task validation in <code>next-app/lib/api.ts</code> dispatches by task type and runs container checks through <code>POST /labs/{session_id}/exec</code>.</li>
+<li>Terminal sessions connect over <code>WS /ws/terminal</code> with a first-message auth handshake.</li>
+<li>Student enrollment and progress persist locally via <code>/api/user/enroll</code> and <code>/api/user/progress</code> into <code>~/.labops/user_state.json</code>.</li>
+</ul>
+<hr />
+<h2>5. Course Structure Stability</h2>
+<p>Progress maps track completion by <code>{moduleId: {chapterId: "completed"}}</code> and <code>{moduleId: {labId: "completed"}}</code>. Keep existing module, chapter, and lab IDs stable when updating published courses; append new items rather than deleting or renaming active IDs.</p>
+<hr />
+<h2>Related Docs</h2>
+<ul>
+<li><a href="../README.html">Documentation Index</a></li>
+<li><a href="../2-development/setup.html">Setup Guide</a></li>
+<li><a href="../2-development/development.html">Development Guide</a></li>
+<li><a href="../architecture/control-plane-contracts.html">Control-Plane Contracts</a></li>
+</ul>
+</body>
+</html>

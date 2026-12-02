@@ -1,0 +1,74 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Build and Runtime Images — LabOps</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>Build and Runtime Images</h1>
+<p>The native Go daemon (<code>labops</code>) owns the local control plane and embeds the static Next.js UI. Docker runs the local Git companion server and isolated student lab/demo containers. Lab image definitions live in <code>lab-images/</code>, and the Go orchestrator pulls and launches those images with <code>sysbox-runc</code>.</p>
+<hr />
+<h2>Build Inputs</h2>
+<table>
+<thead>
+<tr>
+<th>Artifact</th>
+<th>Build input</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>labops</code> daemon binary</td>
+<td>Go toolchain (1.22+) on the build machine; <code>core/build.sh</code> or <code>core/build.bat</code> runs <code>go build</code> with <code>CGO_ENABLED=0</code>.</td>
+<td>Standalone native binary (<code>labops</code> / <code>labops.exe</code>) with the static UI embedded.</td>
+</tr>
+<tr>
+<td>Static Next.js UI</td>
+<td>Node.js and npm on the build machine; <code>core/build.sh</code> / <code>core/build.bat</code> runs <code>npm ci</code> and <code>npm run build</code> in <code>next-app/</code>.</td>
+<td><code>next-app/out/</code>, copied into <code>core/internal/ui/dist/</code> and embedded via <code>//go:embed all:dist</code>.</td>
+</tr>
+<tr>
+<td>Student lab images</td>
+<td>Docker Buildx and Dockerfiles in <code>lab-images/</code>; CI workflows build and publish them to Amazon ECR Public.</td>
+<td>Runtime images listed below, managed by the Go lifecycle and orchestrator.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>Runtime Images</h2>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Image</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Local Git server</td>
+<td><code>public.ecr.aws/i9t1l0m7/labops-git-server:latest</code></td>
+<td>Started by <code>labops start</code> on host port <code>3001</code> (container port <code>3000</code>) and proxied at <code>/git/*</code>. Its database and repositories persist under <code>~/.labops/git-data</code>.</td>
+</tr>
+<tr>
+<td>Linux lab base environments</td>
+<td><code>labops-ubuntu</code>, <code>labops-centos</code></td>
+<td>Ubuntu 22.04 and CentOS Stream 9 base student environments with <code>systemd</code> (PID 1) and <code>sudo</code>.</td>
+</tr>
+<tr>
+<td>Specialized lab environments</td>
+<td><code>labops-docker</code>, <code>labops-docker-fundamentals</code>, <code>labops-docker-build</code>, <code>labops-git-fundamentals</code></td>
+<td>Preconfigured student environments for Docker-in-Docker (<code>systemd</code> + nested <code>dockerd</code>) and Git exercises.</td>
+</tr>
+</tbody>
+</table>
+</body>
+</html>

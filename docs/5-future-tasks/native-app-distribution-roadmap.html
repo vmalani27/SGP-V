@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Native App Distribution Roadmap — LabOps</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>Native App Distribution &amp; Control-Plane Roadmap</h1>
+<p><strong>Status:</strong> The Go control plane (<code>core/internal/orchestrator</code>, <code>core/internal/server</code>, <code>core/internal/content</code>) and embedded static Next.js UI (<code>core/internal/ui</code>) are complete and active on <code>http://localhost:3000</code>. Lab sandboxes (<code>labops-ubuntu</code>, <code>labops-centos</code>, <code>labops-docker</code>, <code>labops-docker-fundamentals</code>, <code>labops-docker-build</code>, <code>labops-git-fundamentals</code>) and <code>labops-git-server</code> run in Docker with <code>sysbox-runc</code>.</p>
+<hr />
+<h2>1. Current Native Architecture</h2>
+<pre><code>labops (single native Go binary)
+├── Embedded Static UI (//go:embed all:dist from next-app/out)
+├── Local HTTP + WebSocket Server (:3000)
+│   ├── /api/local-content/*   (reads ~/.labops/content)
+│   ├── /api/user/*            (reads/writes ~/.labops/user_state.json)
+│   ├── /labs/*, /demos/*      (manages Docker/Sysbox lab &amp; demo containers)
+│   ├── /health/*              (Docker daemon &amp; release manifest image checks)
+│   ├── /ws/terminal           (PTY WebSocket bridge to container tmux)
+│   └── /git/*                 (reverse proxy to labops-git-server on :3001)
+├── Background Content &amp; Manifest Sync (core/internal/content)
+└── WSL2 / Linux / Docker / Sysbox Bootstrap &amp; Doctor</code></pre>
+<hr />
+<h2>2. Completed Milestones</h2>
+<ul>
+<li>[x] <strong>Static Next.js Export</strong>: <code>next-app/</code> uses client-side fetching against <code>/api/local-content/*</code> and <code>/api/user/*</code> and exports to <code>next-app/out/</code>.</li>
+<li>[x] <strong>Content Sync in Go</strong>: <code>core/internal/content/syncer.go</code> polls CloudFront <code>latest.json</code> and atomically updates <code>~/.labops/content</code>.</li>
+<li>[x] <strong>Native Go Orchestrator &amp; WS Terminal</strong>: <code>core/internal/orchestrator/</code> implements session recovery, lab/demo lifecycle, exec/inspect/validate, port proxying, and <code>/ws/terminal</code> PTY bridging.</li>
+<li>[x] <strong>Embedded UI &amp; Single-Port Daemon</strong>: <code>core/internal/ui/</code> embeds <code>next-app/out/</code> and serves everything on <code>:3000</code> alongside <code>labops-git-server</code> on <code>:3001</code>.</li>
+</ul>
+<hr />
+<h2>3. Remaining Packaging &amp; Optimization Work</h2>
+<ul>
+<li>[ ] <strong>Lazy Per-Track Lab Image Preloading</strong>: Fetch track-specific lab images on demand instead of pulling all lab images during <code>labops start</code>.</li>
+<li>[ ] <strong>On-Demand <code>labops-git-server</code></strong>: Start Gitea only when a Git course or lab is opened.</li>
+<li>[ ] <strong>Self-Update for the Native Binary</strong>: Include binary checksums in <code>releases/&lt;channel&gt;.json</code> and upgrade <code>labops</code> itself during <code>labops update</code>.</li>
+<li>[ ] <strong>OS Installers</strong>: Package Windows <code>.msi</code> / <code>.exe</code> installers and Linux <code>.deb</code> / <code>.rpm</code> packages alongside raw binaries.</li>
+<li>[ ] <strong>Optional Native Window Shell</strong>: Evaluate wrapping the Go server + embedded UI in Wails/WebView2.</li>
+</ul>
+</body>
+</html>

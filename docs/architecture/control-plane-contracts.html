@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Control-Plane Contracts — LabOps</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>Control-Plane Contracts — SGP-V (LabOps)</h1>
+<p>HTTP, WebSocket, local-content, and user-state API contracts served by the LabOps Go daemon.</p>
+<hr />
+<h2>Base URL</h2>
+<pre><code>http://localhost:3000</code></pre>
+<p>Port defaults to <code>3000</code> and can be overridden with <code>LABOPS_API_PORT</code>.</p>
+<hr />
+<h2>Orchestrator &amp; Health Routes</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+<th>Auth</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/health</code></td>
+<td>Daemon &amp; Docker Engine liveness probe (<code>{"status":"ok"|"degraded","docker":"connected"|"disconnected",...}</code>).</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/health/images</code></td>
+<td>Cached release-manifest and local image digest drift report.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/health/images/check</code></td>
+<td>Refresh release manifest from CDN and recompute image status.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/health/images/pull-labs</code></td>
+<td>Pull outdated or missing lab images from ECR Public.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/schemas/yaml</code></td>
+<td>Return the lab JSON Schema (<code>lab-schema.json</code>).</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/schemas/sample</code></td>
+<td>Download the reference <code>lab-sample.yaml</code>.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/labs</code></td>
+<td>Start or reuse a lab container for <code>user_id</code> + <code>lab_id</code>, run setup, and return session metadata.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/labs</code></td>
+<td>List lab containers and active session count.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/labs/by_key</code></td>
+<td>Resolve an existing lab session by query params <code>user_id</code> and <code>lab_id</code>.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/labs/{session_id}</code></td>
+<td>Get current status and remaining TTL for a lab session.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/labs/{session_id}/activate</code></td>
+<td>Symlink lab scripts/instructions inside a running lab container.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/labs/{session_id}/stop</code></td>
+<td>Pause/stop a running lab container.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/labs/{session_id}/resume</code></td>
+<td>Resume a stopped lab container.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>DELETE</code></td>
+<td><code>/labs/{session_id}</code></td>
+<td>Destroy a lab container and remove its session.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/labs/{session_id}/exec</code></td>
+<td>Run a shell command inside a lab container (used by task validation).</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/labs/{session_id}/inspect</code></td>
+<td>Check file existence, permissions, ownership, or content inside a lab container.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/labs/{session_id}/validate</code></td>
+<td>Run <code>/usr/local/checks/validator.sh</code> inside a lab container.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/labs/{session_id}/ports/{port}</code></td>
+<td>Check whether a port is listening or published inside a lab container.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/labs/{session_id}/open-ports</code></td>
+<td>List open/published ports inside a lab container.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>ANY</code></td>
+<td><code>/labs/{session_id}/proxy/{port}[/{path...}]</code></td>
+<td>HTTP reverse proxy to a port inside a running lab container.</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/demos</code></td>
+<td>Start or reuse a disposable demo container by <code>user_id</code> + <code>demo_id</code>.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/demos/by_key</code></td>
+<td>Look up a running demo container by query params <code>user_id</code> and <code>demo_id</code>.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/demos/{name}/exec</code></td>
+<td>Run a command inside a demo container.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>POST</code> / <code>DELETE</code></td>
+<td><code>/demos/{name}/reset</code> · <code>/demos/{name}</code></td>
+<td>Destroy a demo container.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/demos/{name}/ports/{port}</code></td>
+<td>Check whether a port is listening inside a demo container.</td>
+<td><code>ORCHESTRATOR_SECRET</code></td>
+</tr>
+<tr>
+<td><code>ANY</code></td>
+<td><code>/demos/{name}/proxy/{port}[/{path...}]</code></td>
+<td>HTTP reverse proxy to a port inside a running demo container.</td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>WebSocket Route</h2>
+<table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th>Description</th>
+<th>Handshake &amp; Protocol</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>WS</code> <code>/ws/terminal</code></td>
+<td>Interactive terminal attached to a container's <code>tmux</code> session (<code>lab</code> or <code>demo</code>).</td>
+<td>First WebSocket frame must be JSON auth: <code>{"type":"auth","token":...}</code> where <code>token</code> carries <code>ORCHESTRATOR_SECRET</code> plus either <code>{kind:"lab",session_id}</code> or <code>{kind:"demo",demo_id,user_id}</code>. Control frames support JSON <code>{"type":"resize","cols":N,"rows":N}</code> and <code>{"type":"ping"}</code> → <code>{"type":"pong"}</code>; terminal output is streamed as binary frames. Close codes: <code>4001</code> (invalid token), <code>4003</code> (missing session), <code>4009</code> (container not running).</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>Local Content &amp; User-State APIs</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/local-content/version</code></td>
+<td>Return installed local content version (<code>{"version":"..."}</code>).</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/local-content/catalog</code></td>
+<td>Return course catalog entries from <code>~/.labops/content</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/local-content/courses/{courseId}</code></td>
+<td>Return full course metadata, modules, chapters, and labs.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/local-content/courses/{courseId}/assets/{assetPath...}</code></td>
+<td>Serve course static assets from the local content store.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/local-content/chapters/{courseId}/{chapterId}</code></td>
+<td>Return chapter metadata and Markdown body.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/local-content/labs/{courseId}/{labId}/config</code></td>
+<td>Return resolved <code>lab.yaml</code> configuration and environment.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/local-content/labs/{courseId}/{labId}/instructions</code></td>
+<td>Return lab Markdown instructions.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/local-content/labs/{courseId}/{labId}/tasks</code></td>
+<td>Return lab task definitions.</td>
+</tr>
+<tr>
+<td><code>GET</code> / <code>POST</code></td>
+<td><code>/api/user/state</code></td>
+<td>Read or update user profile in <code>~/.labops/user_state.json</code>.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/user/enroll</code></td>
+<td>Enroll the local user in a course.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/user/progress</code></td>
+<td>Record chapter or lab completion progress.</td>
+</tr>
+<tr>
+<td><code>ANY</code></td>
+<td><code>/git/*</code></td>
+<td>Reverse proxy to the local Gitea server (<code>http://localhost:3001</code>).</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>Authentication / Shared Secret</h2>
+<ul>
+<li><code>ORCHESTRATOR_SECRET</code> (default <code>local-dev-super-secret</code>) is accepted via <code>Authorization: Bearer &lt;secret&gt;</code>, <code>X-Orchestrator-Secret</code>, <code>?token=&lt;secret&gt;</code>, or the first WebSocket auth frame.</li>
+<li>Additional accepted secrets can be supplied via <code>ALLOWED_ORCHESTRATOR_SECRETS</code> (comma-separated).</li>
+<li>The Next.js UI reads <code>NEXT_PUBLIC_ORCHESTRATOR_SECRET</code> (default <code>local-dev-super-secret</code>).</li>
+</ul>
+</body>
+</html>

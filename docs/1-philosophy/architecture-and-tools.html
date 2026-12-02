@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Architecture & Tools — LabOps</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:800px;margin:2rem auto;line-height:1.6}
+h1,h2,h3{color:#333}
+pre{background:#f5f5f5;padding:1rem;overflow:auto}
+code{font-family:monospace;background:#eaeaea;padding:2px 4px}
+a{color:#0066cc}
+</style>
+</head>
+<body>
+<h1>Architecture & Tools — LabOps</h1>
+<p>LabOps is a local-first learning framework for DevOps tools such as Linux and Docker. It provides a terminal experience and sandboxed containers on the student's machine. Course content can be synced from a CDN and used offline afterward.</p>
+<hr/>
+<h2>Philosophy</h2>
+<ul>
+<li><strong>Local-first:</strong> Student data and progress stay on the student's machine. Course content is stored locally after it is synced.</li>
+<li><strong>Container runtime:</strong> Lab and demo containers require Sysbox on native Linux or inside the selected WSL2 distro on Windows. The CLI refuses to start them without it.</li>
+<li><strong>Zero‑cloud operation:</strong> The platform can operate offline after the initial content sync; it does not depend on continuous cloud spend.</li>
+<li><strong>Extensible roadmap:</strong> When the foundation is solid, the project can produce full‑course roadmaps covering a wide range of DevOps topics, all authored locally and distributed via static CDN bundles.</li>
+</ul>
+<hr/>
+<h2>Current Stack</h2>
+<ul>
+<li>Go daemon (<code>labops</code>) – single binary, embeds static Next.js UI, serves HTTP/WS APIs.</li>
+<li>Next.js UI – statically exported and embedded in the Go daemon; course data is fetched at runtime from the local content API.</li>
+<li>Content sync – polls a CloudFront CDN for versioned tarballs (SHA256‑verified).</li>
+<li>Gitea container – local Git server for exercises on port 3001; repositories and its database persist in <code>~/.labops/git-data</code>.</li>
+<li>Container runtime – Sysbox (user‑namespace isolation) on Linux/WSL2.</li>
+</ul>
+</body>
+</html>
