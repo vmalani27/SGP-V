@@ -142,15 +142,35 @@ jobs:
         with:
           registry-type: public
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
       - name: Build & Push All Services & Lab Images (Beta)
         id: docker-build
         run: |
           REG="${{ env.ECR_PUBLIC_REGISTRY }}"
           BETA_TAG="beta-${GITHUB_SHA::7}"
           FORCE="${{ github.event.inputs.force_build_all == 'true' }}"
+
+          build_and_push_lab() {
+            local base_image="$1"
+            local dockerfile="$2"
+            local tag1="$3"
+            local tag2="$4"
+            docker build --platform linux/amd64 \
+              --build-arg "BASE_IMAGE=${base_image}" \
+              -t "${tag1}" -t "${tag2}" \
+              -f "${dockerfile}" ./lab-images
+            for tag in "${tag1}" "${tag2}"; do
+              for attempt in 1 2 3; do
+                if docker push "${tag}"; then
+                  break
+                fi
+                if [ "${attempt}" -eq 3 ]; then
+                  return 1
+                fi
+                echo "Retrying docker push ${tag} (attempt $((attempt + 1))/3)..."
+                sleep 5
+              done
+            done
+          }
 
           echo "Checking DynamoDB state for Beta environment..."
           python scripts/manage_image_registry.py check-missing > missing.json
@@ -166,9 +186,7 @@ jobs:
           # Base Labs & Preloaded Labs
           if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_UBUNTU}" = "false" ]; then
             echo "==> Building labops-ubuntu..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:22.04" \
-              -t "${REG}/labops-ubuntu:beta" -t "${REG}/labops-ubuntu:${BETA_TAG}" \
-              -f ./lab-images/Dockerfile.ubuntu --push ./lab-images
+            build_and_push_lab "${REG}/labops-ubuntu:22.04" ./lab-images/Dockerfile.ubuntu "${REG}/labops-ubuntu:beta" "${REG}/labops-ubuntu:${BETA_TAG}"
             UBUNTU_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ubuntu:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-ubuntu \
               --remote "${REG}/labops-ubuntu:${BETA_TAG}" --digest "${UBUNTU_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-ubuntu:latest"
@@ -178,9 +196,7 @@ jobs:
 
           if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_centos }}" = "true" ] || [ "${NEED_CENTOS}" = "false" ]; then
             echo "==> Building labops-centos..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-centos:stream9" \
-              -t "${REG}/labops-centos:beta" -t "${REG}/labops-centos:${BETA_TAG}" \
-              -f ./lab-images/Dockerfile.centos --push ./lab-images
+            build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/Dockerfile.centos "${REG}/labops-centos:beta" "${REG}/labops-centos:${BETA_TAG}"
             CENTOS_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-centos:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-centos \
               --remote "${REG}/labops-centos:${BETA_TAG}" --digest "${CENTOS_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-centos:latest"
@@ -190,9 +206,7 @@ jobs:
 
           if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_docker }}" = "true" ] || [ "${{ needs.changes.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_DOCKER}" = "false" ]; then
             echo "==> Building labops-docker..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:beta" \
-              -t "${REG}/labops-docker:beta" -t "${REG}/labops-docker:${BETA_TAG}" \
-              -f ./lab-images/Dockerfile.docker --push ./lab-images
+            build_and_push_lab "${REG}/labops-ubuntu:beta" ./lab-images/Dockerfile.docker "${REG}/labops-docker:beta" "${REG}/labops-docker:${BETA_TAG}"
             DOCKER_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-docker \
               --remote "${REG}/labops-docker:${BETA_TAG}" --digest "${DOCKER_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-docker:latest"
@@ -202,9 +216,7 @@ jobs:
 
           if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_docker_fundamentals }}" = "true" ] || [ "${{ needs.changes.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_FUND}" = "false" ]; then
             echo "==> Building labops-docker-fundamentals..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:beta" \
-              -t "${REG}/labops-docker-fundamentals:beta" -t "${REG}/labops-docker-fundamentals:${BETA_TAG}" \
-              -f ./lab-images/Dockerfile.docker-fundamentals --push ./lab-images
+            build_and_push_lab "${REG}/labops-ubuntu:beta" ./lab-images/Dockerfile.docker-fundamentals "${REG}/labops-docker-fundamentals:beta" "${REG}/labops-docker-fundamentals:${BETA_TAG}"
             FUND_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-fundamentals:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-docker-fundamentals \
               --remote "${REG}/labops-docker-fundamentals:${BETA_TAG}" --digest "${FUND_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-docker-fundamentals:latest"
@@ -214,9 +226,7 @@ jobs:
 
           if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_docker_build }}" = "true" ] || [ "${{ needs.changes.outputs.lab_docker }}" = "true" ] || [ "${NEED_BUILD}" = "false" ]; then
             echo "==> Building labops-docker-build..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-docker:beta" \
-              -t "${REG}/labops-docker-build:beta" -t "${REG}/labops-docker-build:${BETA_TAG}" \
-              -f ./lab-images/Dockerfile.docker-build --push ./lab-images
+            build_and_push_lab "${REG}/labops-docker:beta" ./lab-images/Dockerfile.docker-build "${REG}/labops-docker-build:beta" "${REG}/labops-docker-build:${BETA_TAG}"
             BUILD_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-build:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-docker-build \
               --remote "${REG}/labops-docker-build:${BETA_TAG}" --digest "${BUILD_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-docker-build:latest"
@@ -226,9 +236,7 @@ jobs:
 
           if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_git_fundamentals }}" = "true" ] || [ "${{ needs.changes.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_GIT}" = "false" ]; then
             echo "==> Building labops-git-fundamentals..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:beta" \
-              -t "${REG}/labops-git-fundamentals:beta" -t "${REG}/labops-git-fundamentals:${BETA_TAG}" \
-              -f ./lab-images/Dockerfile.git-fundamentals --push ./lab-images
+            build_and_push_lab "${REG}/labops-ubuntu:beta" ./lab-images/Dockerfile.git-fundamentals "${REG}/labops-git-fundamentals:beta" "${REG}/labops-git-fundamentals:${BETA_TAG}"
             GIT_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-git-fundamentals:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-git-fundamentals \
               --remote "${REG}/labops-git-fundamentals:${BETA_TAG}" --digest "${GIT_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-git-fundamentals:latest"

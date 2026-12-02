@@ -170,9 +170,6 @@ jobs:
         with:
           registry-type: public
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
       - name: Build & Push Images
         id: docker-build
         run: |
@@ -180,6 +177,29 @@ jobs:
           SLUG="${{ needs.setup-slug.outputs.slug }}"
           SHA_TAG="${SLUG}-${GITHUB_SHA::7}"
           FORCE="${{ github.event.inputs.force_build_all == 'true' }}"
+
+          build_and_push_lab() {
+            local base_image="$1"
+            local dockerfile="$2"
+            local tag1="$3"
+            local tag2="$4"
+            docker build --platform linux/amd64 \
+              --build-arg "BASE_IMAGE=${base_image}" \
+              -t "${tag1}" -t "${tag2}" \
+              -f "${dockerfile}" ./lab-images
+            for tag in "${tag1}" "${tag2}"; do
+              for attempt in 1 2 3; do
+                if docker push "${tag}"; then
+                  break
+                fi
+                if [ "${attempt}" -eq 3 ]; then
+                  return 1
+                fi
+                echo "Retrying docker push ${tag} (attempt $((attempt + 1))/3)..."
+                sleep 5
+              done
+            done
+          }
 
           echo "Checking DynamoDB state for branch slug: ${SLUG}..."
           python scripts/manage_image_registry.py check-missing --slug "${SLUG}" > missing.json
@@ -195,8 +215,7 @@ jobs:
           # Base Ubuntu Lab
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_UBUNTU}" = "false" ]; then
             echo "==> Building labops-ubuntu..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:22.04" \
-              -t "${REG}/labops-ubuntu:${SLUG}" -t "${REG}/labops-ubuntu:preview-${SLUG}" -f ./lab-images/Dockerfile.ubuntu --push ./lab-images
+            build_and_push_lab "${REG}/labops-ubuntu:22.04" ./lab-images/Dockerfile.ubuntu "${REG}/labops-ubuntu:${SLUG}" "${REG}/labops-ubuntu:preview-${SLUG}"
             UBUNTU_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ubuntu:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-ubuntu \
               --remote "${REG}/labops-ubuntu:${SLUG}" --digest "${UBUNTU_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ubuntu:latest"
@@ -207,8 +226,7 @@ jobs:
           # 5b. Base CentOS Lab
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_centos }}" = "true" ] || [ "${NEED_CENTOS}" = "false" ]; then
             echo "==> Building labops-centos..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-centos:stream9" \
-              -t "${REG}/labops-centos:${SLUG}" -t "${REG}/labops-centos:preview-${SLUG}" -f ./lab-images/Dockerfile.centos --push ./lab-images
+            build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/Dockerfile.centos "${REG}/labops-centos:${SLUG}" "${REG}/labops-centos:preview-${SLUG}"
             CENTOS_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-centos:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-centos \
               --remote "${REG}/labops-centos:${SLUG}" --digest "${CENTOS_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-centos:latest"
@@ -219,8 +237,7 @@ jobs:
           # 6. Docker (DinD) Lab
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_docker }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_DOCKER}" = "false" ]; then
             echo "==> Building labops-docker..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:${SLUG}" \
-              -t "${REG}/labops-docker:${SLUG}" -t "${REG}/labops-docker:preview-${SLUG}" -f ./lab-images/Dockerfile.docker --push ./lab-images
+            build_and_push_lab "${REG}/labops-ubuntu:${SLUG}" ./lab-images/Dockerfile.docker "${REG}/labops-docker:${SLUG}" "${REG}/labops-docker:preview-${SLUG}"
             DOCKER_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-docker \
               --remote "${REG}/labops-docker:${SLUG}" --digest "${DOCKER_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-docker:latest"
@@ -231,8 +248,7 @@ jobs:
           # 7. Docker Fundamentals Lab
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_docker_fundamentals }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_FUND}" = "false" ]; then
             echo "==> Building labops-docker-fundamentals..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:${SLUG}" \
-              -t "${REG}/labops-docker-fundamentals:${SLUG}" -t "${REG}/labops-docker-fundamentals:preview-${SLUG}" -f ./lab-images/Dockerfile.docker-fundamentals --push ./lab-images
+            build_and_push_lab "${REG}/labops-ubuntu:${SLUG}" ./lab-images/Dockerfile.docker-fundamentals "${REG}/labops-docker-fundamentals:${SLUG}" "${REG}/labops-docker-fundamentals:preview-${SLUG}"
             FUND_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-fundamentals:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-docker-fundamentals \
               --remote "${REG}/labops-docker-fundamentals:${SLUG}" --digest "${FUND_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-docker-fundamentals:latest"
@@ -243,8 +259,7 @@ jobs:
           # 8. Docker Build Lab
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_docker_build }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_docker }}" = "true" ] || [ "${NEED_BUILD}" = "false" ]; then
             echo "==> Building labops-docker-build..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-docker:${SLUG}" \
-              -t "${REG}/labops-docker-build:${SLUG}" -t "${REG}/labops-docker-build:preview-${SLUG}" -f ./lab-images/Dockerfile.docker-build --push ./lab-images
+            build_and_push_lab "${REG}/labops-docker:${SLUG}" ./lab-images/Dockerfile.docker-build "${REG}/labops-docker-build:${SLUG}" "${REG}/labops-docker-build:preview-${SLUG}"
             BUILD_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-build:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-docker-build \
               --remote "${REG}/labops-docker-build:${SLUG}" --digest "${BUILD_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-docker-build:latest"
@@ -255,8 +270,7 @@ jobs:
           # 9. Git Fundamentals Lab
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_git_fundamentals }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_GIT}" = "false" ]; then
             echo "==> Building labops-git-fundamentals..."
-            docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:${SLUG}" \
-              -t "${REG}/labops-git-fundamentals:${SLUG}" -t "${REG}/labops-git-fundamentals:preview-${SLUG}" -f ./lab-images/Dockerfile.git-fundamentals --push ./lab-images
+            build_and_push_lab "${REG}/labops-ubuntu:${SLUG}" ./lab-images/Dockerfile.git-fundamentals "${REG}/labops-git-fundamentals:${SLUG}" "${REG}/labops-git-fundamentals:preview-${SLUG}"
             GIT_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-git-fundamentals:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-git-fundamentals \
               --remote "${REG}/labops-git-fundamentals:${SLUG}" --digest "${GIT_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-git-fundamentals:latest"

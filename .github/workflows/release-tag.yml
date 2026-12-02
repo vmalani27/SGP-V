@@ -116,34 +116,51 @@ jobs:
         with:
           registry-type: public
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
       - name: Build & Push All Services & Lab Images
         id: docker-build
         run: |
           TAG="${{ needs.setup-release.outputs.tag }}"
           REG="${{ env.ECR_PUBLIC_REGISTRY }}"
 
+          build_and_push_lab() {
+            local base_image="$1"
+            local dockerfile="$2"
+            local tag="$3"
+            docker build --platform linux/amd64 \
+              --build-arg "BASE_IMAGE=${base_image}" \
+              -t "${tag}" \
+              -f "${dockerfile}" ./lab-images
+            for attempt in 1 2 3; do
+              if docker push "${tag}"; then
+                break
+              fi
+              if [ "${attempt}" -eq 3 ]; then
+                return 1
+              fi
+              echo "Retrying docker push ${tag} (attempt $((attempt + 1))/3)..."
+              sleep 5
+            done
+          }
+
           echo "Building Lab Images for release ${TAG}..."
 
           # Base Labs & Preloaded Labs
-          docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:22.04" -t "${REG}/labops-ubuntu:${TAG}" -f ./lab-images/Dockerfile.ubuntu --push ./lab-images
+          build_and_push_lab "${REG}/labops-ubuntu:22.04" ./lab-images/Dockerfile.ubuntu "${REG}/labops-ubuntu:${TAG}"
           UBUNTU_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ubuntu:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
-          docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-centos:stream9" -t "${REG}/labops-centos:${TAG}" -f ./lab-images/Dockerfile.centos --push ./lab-images
+          build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/Dockerfile.centos "${REG}/labops-centos:${TAG}"
           CENTOS_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-centos:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
-          docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:${TAG}" -t "${REG}/labops-docker:${TAG}" -f ./lab-images/Dockerfile.docker --push ./lab-images
+          build_and_push_lab "${REG}/labops-ubuntu:${TAG}" ./lab-images/Dockerfile.docker "${REG}/labops-docker:${TAG}"
           DOCKER_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
-          docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:${TAG}" -t "${REG}/labops-docker-fundamentals:${TAG}" -f ./lab-images/Dockerfile.docker-fundamentals --push ./lab-images
+          build_and_push_lab "${REG}/labops-ubuntu:${TAG}" ./lab-images/Dockerfile.docker-fundamentals "${REG}/labops-docker-fundamentals:${TAG}"
           FUND_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-fundamentals:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
-          docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-docker:${TAG}" -t "${REG}/labops-docker-build:${TAG}" -f ./lab-images/Dockerfile.docker-build --push ./lab-images
+          build_and_push_lab "${REG}/labops-docker:${TAG}" ./lab-images/Dockerfile.docker-build "${REG}/labops-docker-build:${TAG}"
           BUILD_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-build:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
-          docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:${TAG}" -t "${REG}/labops-git-fundamentals:${TAG}" -f ./lab-images/Dockerfile.git-fundamentals --push ./lab-images
+          build_and_push_lab "${REG}/labops-ubuntu:${TAG}" ./lab-images/Dockerfile.git-fundamentals "${REG}/labops-git-fundamentals:${TAG}"
           GIT_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-git-fundamentals:${TAG}" --raw | sha256sum | cut -d' ' -f1)
 
           # Create images.json audit map
