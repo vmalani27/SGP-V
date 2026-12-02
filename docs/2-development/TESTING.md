@@ -50,7 +50,11 @@ labops status
 labops logs
 ```
 
-## 5. Pre-Merge Checklist
+## 5. Vagrant VM End-to-End Suite
+
+To test bare-Linux `curl | bash` installation (or local source builds) inside an isolated Ubuntu 22.04 VM with Sysbox, run `.\vagrant\time-boot.bat` or `vagrant up` with `LABOPS_RUN_TESTS=1`. See the [Vagrant VM Testing Guide](vagrant-testing.md) for `prod`/`local` modes, CDN overrides, and verification stages.
+
+## 6. Pre-Merge Checklist
 
 ```bash
 cd core && go test -count=1 ./... && go vet ./...

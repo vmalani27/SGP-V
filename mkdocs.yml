@@ -56,6 +56,7 @@ nav:
       - Core Packages: 2-development/core-packages.md
       - Base Images: 2-development/base-images.md
       - Testing Guide: 2-development/TESTING.md
+      - Vagrant VM Testing: 2-development/vagrant-testing.md
   - Content & Pipeline:
       - Content Authoring: 3-content-creation/CONTENT-AUTHORING.md
       - Content Pipeline: 3-content-creation/CONTENT-PIPELINE.md

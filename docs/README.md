@@ -21,6 +21,7 @@ Documentation for **LabOps**, a local-first interactive DevOps learning platform
 | [Core Packages](2-development/core-packages.md) | Package-by-package map of `core/internal/`. |
 | [Base Images](2-development/base-images.md) | Build inputs for the daemon, embedded UI, Gitea, and student lab images. |
 | [Testing](2-development/TESTING.md) | Go unit/vet checks, WebSocket regression tests, content validation, and smoke checks. |
+| [Vagrant VM Testing](2-development/vagrant-testing.md) | Dual-mode (`prod` bare-VM `curl \| bash` + `local` build) Vagrant harness and E2E test suite. |
 
 ## 3. Content Creation & Pipeline
 
