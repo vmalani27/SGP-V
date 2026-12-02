@@ -47,7 +47,7 @@ jobs:
             workflow:
               - '.github/workflows/build-images.yml'
             lab_images:
-              - 'orchestrator/lab-images/**'
+              - 'lab-images/**'
 
   # ── LAB RUNTIME IMAGES ──────────────────────────────────────────
   build-lab-images:
@@ -87,7 +87,7 @@ jobs:
             --build-arg BASE_IMAGE="${{ env.ECR_PUBLIC_REGISTRY }}/labops-ubuntu:22.04" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-ubuntu:${{ steps.tags.outputs.branch }}" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-ubuntu:${{ steps.tags.outputs.sha }}" \
-            -f ./orchestrator/lab-images/Dockerfile.ubuntu ./orchestrator/lab-images
+            -f ./lab-images/Dockerfile.ubuntu ./lab-images
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-ubuntu:${{ steps.tags.outputs.branch }}"
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-ubuntu:${{ steps.tags.outputs.sha }}"
 
@@ -98,7 +98,7 @@ jobs:
             --build-arg BASE_IMAGE="${{ env.ECR_PUBLIC_REGISTRY }}/labops-centos:stream9" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-centos:${{ steps.tags.outputs.branch }}" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-centos:${{ steps.tags.outputs.sha }}" \
-            -f ./orchestrator/lab-images/Dockerfile.centos ./orchestrator/lab-images
+            -f ./lab-images/Dockerfile.centos ./lab-images
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-centos:${{ steps.tags.outputs.branch }}"
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-centos:${{ steps.tags.outputs.sha }}"
 
@@ -109,7 +109,7 @@ jobs:
             --build-arg BASE_IMAGE="${{ env.ECR_PUBLIC_REGISTRY }}/labops-ubuntu:${{ steps.tags.outputs.sha }}" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker:${{ steps.tags.outputs.branch }}" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker:${{ steps.tags.outputs.sha }}" \
-            -f ./orchestrator/lab-images/Dockerfile.docker ./orchestrator/lab-images
+            -f ./lab-images/Dockerfile.docker ./lab-images
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker:${{ steps.tags.outputs.branch }}"
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker:${{ steps.tags.outputs.sha }}"
 
@@ -120,7 +120,7 @@ jobs:
             --build-arg BASE_IMAGE="${{ env.ECR_PUBLIC_REGISTRY }}/labops-ubuntu:${{ steps.tags.outputs.sha }}" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker-fundamentals:${{ steps.tags.outputs.branch }}" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker-fundamentals:${{ steps.tags.outputs.sha }}" \
-            -f ./orchestrator/lab-images/Dockerfile.docker-fundamentals ./orchestrator/lab-images
+            -f ./lab-images/Dockerfile.docker-fundamentals ./lab-images
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker-fundamentals:${{ steps.tags.outputs.branch }}"
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker-fundamentals:${{ steps.tags.outputs.sha }}"
 
@@ -131,7 +131,7 @@ jobs:
             --build-arg BASE_IMAGE="${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker:${{ steps.tags.outputs.sha }}" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker-build:${{ steps.tags.outputs.branch }}" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker-build:${{ steps.tags.outputs.sha }}" \
-            -f ./orchestrator/lab-images/Dockerfile.docker-build ./orchestrator/lab-images
+            -f ./lab-images/Dockerfile.docker-build ./lab-images
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker-build:${{ steps.tags.outputs.branch }}"
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-docker-build:${{ steps.tags.outputs.sha }}"
 
@@ -142,7 +142,7 @@ jobs:
             --build-arg BASE_IMAGE="${{ env.ECR_PUBLIC_REGISTRY }}/labops-ubuntu:${{ steps.tags.outputs.sha }}" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-git-fundamentals:${{ steps.tags.outputs.branch }}" \
             -t "${{ env.ECR_PUBLIC_REGISTRY }}/labops-git-fundamentals:${{ steps.tags.outputs.sha }}" \
-            -f ./orchestrator/lab-images/Dockerfile.git-fundamentals ./orchestrator/lab-images
+            -f ./lab-images/Dockerfile.git-fundamentals ./lab-images
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-git-fundamentals:${{ steps.tags.outputs.branch }}"
           docker push "${{ env.ECR_PUBLIC_REGISTRY }}/labops-git-fundamentals:${{ steps.tags.outputs.sha }}"
 

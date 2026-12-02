@@ -40,7 +40,7 @@ core/*.exe
 core/internal/ui/dist/*
 !core/internal/ui/dist/index.html
 *.tar
-!orchestrator/lab-images/preloads/*.tar
+!lab-images/preloads/*.tar
 *.tar.gz
 aws/runner/run-example.sh
 hacktober fest/

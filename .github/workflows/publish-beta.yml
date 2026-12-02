@@ -61,17 +61,17 @@ jobs:
               - '.github/workflows/publish-beta.yml'
               - 'scripts/manage_image_registry.py'
             lab_ubuntu:
-              - 'orchestrator/lab-images/Dockerfile.ubuntu'
+              - 'lab-images/Dockerfile.ubuntu'
             lab_centos:
-              - 'orchestrator/lab-images/Dockerfile.centos'
+              - 'lab-images/Dockerfile.centos'
             lab_docker:
-              - 'orchestrator/lab-images/Dockerfile.docker'
+              - 'lab-images/Dockerfile.docker'
             lab_docker_fundamentals:
-              - 'orchestrator/lab-images/Dockerfile.docker-fundamentals'
+              - 'lab-images/Dockerfile.docker-fundamentals'
             lab_docker_build:
-              - 'orchestrator/lab-images/Dockerfile.docker-build'
+              - 'lab-images/Dockerfile.docker-build'
             lab_git_fundamentals:
-              - 'orchestrator/lab-images/Dockerfile.git-fundamentals'
+              - 'lab-images/Dockerfile.git-fundamentals'
 
   # ── 1. BUILD & PACK CURRICULUM CONTENT ───────────────────────────
   build-content:
@@ -168,7 +168,7 @@ jobs:
             echo "==> Building labops-ubuntu..."
             docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:22.04" \
               -t "${REG}/labops-ubuntu:beta" -t "${REG}/labops-ubuntu:${BETA_TAG}" \
-              -f ./orchestrator/lab-images/Dockerfile.ubuntu --push ./orchestrator/lab-images
+              -f ./lab-images/Dockerfile.ubuntu --push ./lab-images
             UBUNTU_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ubuntu:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-ubuntu \
               --remote "${REG}/labops-ubuntu:${BETA_TAG}" --digest "${UBUNTU_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-ubuntu:latest"
@@ -180,7 +180,7 @@ jobs:
             echo "==> Building labops-centos..."
             docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-centos:stream9" \
               -t "${REG}/labops-centos:beta" -t "${REG}/labops-centos:${BETA_TAG}" \
-              -f ./orchestrator/lab-images/Dockerfile.centos --push ./orchestrator/lab-images
+              -f ./lab-images/Dockerfile.centos --push ./lab-images
             CENTOS_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-centos:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-centos \
               --remote "${REG}/labops-centos:${BETA_TAG}" --digest "${CENTOS_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-centos:latest"
@@ -192,7 +192,7 @@ jobs:
             echo "==> Building labops-docker..."
             docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:beta" \
               -t "${REG}/labops-docker:beta" -t "${REG}/labops-docker:${BETA_TAG}" \
-              -f ./orchestrator/lab-images/Dockerfile.docker --push ./orchestrator/lab-images
+              -f ./lab-images/Dockerfile.docker --push ./lab-images
             DOCKER_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-docker \
               --remote "${REG}/labops-docker:${BETA_TAG}" --digest "${DOCKER_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-docker:latest"
@@ -204,7 +204,7 @@ jobs:
             echo "==> Building labops-docker-fundamentals..."
             docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:beta" \
               -t "${REG}/labops-docker-fundamentals:beta" -t "${REG}/labops-docker-fundamentals:${BETA_TAG}" \
-              -f ./orchestrator/lab-images/Dockerfile.docker-fundamentals --push ./orchestrator/lab-images
+              -f ./lab-images/Dockerfile.docker-fundamentals --push ./lab-images
             FUND_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-fundamentals:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-docker-fundamentals \
               --remote "${REG}/labops-docker-fundamentals:${BETA_TAG}" --digest "${FUND_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-docker-fundamentals:latest"
@@ -216,7 +216,7 @@ jobs:
             echo "==> Building labops-docker-build..."
             docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-docker:beta" \
               -t "${REG}/labops-docker-build:beta" -t "${REG}/labops-docker-build:${BETA_TAG}" \
-              -f ./orchestrator/lab-images/Dockerfile.docker-build --push ./orchestrator/lab-images
+              -f ./lab-images/Dockerfile.docker-build --push ./lab-images
             BUILD_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-build:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-docker-build \
               --remote "${REG}/labops-docker-build:${BETA_TAG}" --digest "${BUILD_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-docker-build:latest"
@@ -228,7 +228,7 @@ jobs:
             echo "==> Building labops-git-fundamentals..."
             docker buildx build --platform linux/amd64 --build-arg BASE_IMAGE="${REG}/labops-ubuntu:beta" \
               -t "${REG}/labops-git-fundamentals:beta" -t "${REG}/labops-git-fundamentals:${BETA_TAG}" \
-              -f ./orchestrator/lab-images/Dockerfile.git-fundamentals --push ./orchestrator/lab-images
+              -f ./lab-images/Dockerfile.git-fundamentals --push ./lab-images
             GIT_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-git-fundamentals:beta" --raw | sha256sum | cut -d' ' -f1)
             python scripts/manage_image_registry.py record --category lab --name labops-git-fundamentals \
               --remote "${REG}/labops-git-fundamentals:${BETA_TAG}" --digest "${GIT_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-git-fundamentals:latest"
