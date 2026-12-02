@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 
@@ -31,14 +32,15 @@ func Run(cfg config.Config) bool {
 		cliio.Printf("  - WSL2 Linux distribution: OK (%s)\n", distro)
 		cliio.Println("  - Systemd enabled: OK")
 
-		wslReady, _ := dockerx.CheckWSLDockerReady()
-		if !wslReady && !dockerx.IsDaemonRunning() {
-			cliio.Printf("  - Docker Engine is not running in %s or on Windows host.\n", distro)
-			cliio.Println("    Please ensure Docker is installed and running inside your WSL2 distro:")
-			cliio.Printf("    wsl -d %s -u root systemctl start docker\n", distro)
+		if !dockerx.EnsureReady(distro, os.Stdout, os.Stderr, cliio.Printf) {
+			cliio.Printf("Error: Docker Engine could not be provisioned in WSL2 distro %q.\n", distro)
 			return false
 		}
-		cliio.Printf("  - Docker Engine: OK (WSL2: %s)\n", distro)
+		if !dockerx.IsSysboxAvailable(distro) {
+			cliio.Printf("Error: Sysbox is required but is not registered in WSL2 distro %q.\n", distro)
+			return false
+		}
+		cliio.Printf("  - Docker Engine + Sysbox: OK (WSL2: %s)\n", distro)
 
 	case "linux":
 		cliio.Println("Target Platform: Linux Native")
@@ -47,24 +49,19 @@ func Run(cfg config.Config) bool {
 			cliio.Println("Please install Docker: https://docs.docker.com/engine/install/")
 			return false
 		}
-		if !dockerx.IsDaemonRunning() {
-			cliio.Println("Error: Docker daemon is not running. Please start it with: sudo systemctl start docker")
+		if !dockerx.EnsureReady("", os.Stdout, os.Stderr, cliio.Printf) {
+			cliio.Println("Error: Docker Engine could not be provisioned on Linux.")
 			return false
 		}
-		cliio.Println("  - Docker Engine: OK")
+		if !dockerx.IsSysboxAvailable("") {
+			cliio.Println("Error: Sysbox is required but is not registered in the Linux Docker Engine.")
+			return false
+		}
+		cliio.Println("  - Docker Engine + Sysbox: OK")
 
 	case "darwin":
-		cliio.Println("Target Platform: macOS")
-		if !platform.CheckDependency("docker") {
-			cliio.Println("Error: Docker Desktop is not installed.")
-			cliio.Println("Please install Docker Desktop: https://www.docker.com/products/docker-desktop/")
-			return false
-		}
-		if !dockerx.IsDaemonRunning() {
-			cliio.Println("Error: Docker Desktop is not running. Please start Docker Desktop.")
-			return false
-		}
-		cliio.Println("  - Docker Engine: OK")
+		cliio.Println("Error: LabOps labs require Sysbox on native Linux or inside WSL2 on Windows; macOS Docker Desktop is not supported.")
+		return false
 	}
 
 	p, err := config.StatePath()

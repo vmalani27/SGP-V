@@ -336,9 +336,11 @@ func CheckWSL2Systemd() (bool, string, error) {
 		return false, "", nil
 	}
 
+	preferred := strings.TrimSpace(os.Getenv("LABOPS_WSL_DISTRO"))
 	distros := ListWSLDistros()
-	if preferred := strings.TrimSpace(os.Getenv("LABOPS_WSL_DISTRO")); preferred != "" {
-		distros = append([]string{preferred}, distros...)
+	if preferred != "" {
+		// An explicit selection is a latch: never silently switch Docker engines.
+		distros = []string{preferred}
 	}
 
 	if len(distros) == 0 {

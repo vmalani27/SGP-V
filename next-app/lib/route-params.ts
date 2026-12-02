@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { useParams, usePathname } from 'next/navigation';
 
 function cleanSegment(val: unknown): string {
@@ -13,8 +14,28 @@ function cleanSegment(val: unknown): string {
   }
 }
 
+/**
+ * Returns the live browser pathname, falling back to Next's usePathname() on SSR/initial hydration.
+ * Necessary for static-exported dynamic routes whose pre-rendered shell carries '_' placeholders.
+ */
+export function useLivePathname(): string {
+  const routerPathname = usePathname() || '';
+  const [livePathname, setLivePathname] = useState(routerPathname);
+
+  useEffect(() => {
+    const winPath = typeof window !== 'undefined' ? window.location.pathname : '';
+    if (winPath) {
+      setLivePathname(winPath);
+    } else {
+      setLivePathname(routerPathname);
+    }
+  }, [routerPathname]);
+
+  return livePathname;
+}
+
 export function useCourseRouteParams() {
-  const pathname = usePathname() || '';
+  const pathname = useLivePathname();
   const params = useParams<{ courseId?: string; chapterId?: string; labId?: string }>();
 
   const parts = pathname.split('/').filter(Boolean);

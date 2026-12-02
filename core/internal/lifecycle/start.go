@@ -38,22 +38,12 @@ func Start(cfg config.Config, args []string) bool {
 		}
 	}
 
-	for _, arg := range args {
-		lower := strings.ToLower(arg)
-		if lower == "--vm" || lower == "-v" || lower == "--vagrant" {
-			cliio.Println("Notice: Vagrant/VM mode is currently disabled. Defaulting to Docker runtime.")
-			break
+	if runtime.GOOS == "windows" {
+		if wslAvailable {
+			return startWSL2Mode(cfg, wslDistro)
 		}
-		if lower == "--docker" || lower == "-d" || lower == "--desktop" {
-			return startDockerMode(cfg)
-		}
-		if lower == "--wsl" || lower == "-w" {
-			if wslAvailable {
-				return startWSL2Mode(cfg, wslDistro)
-			}
-			cliio.Println("Error: WSL2 with systemd is not ready.")
-			return false
-		}
+		cliio.Println("Error: Windows requires a WSL2 distro with systemd and Sysbox.")
+		return false
 	}
 
 	if dockerx.IsDaemonRunning() {
@@ -179,39 +169,29 @@ func StartNativeStack(cfg config.Config, wslDistro string) bool {
 }
 
 func startNativeStack(cfg config.Config, wslDistro string) bool {
-	inWSL := platform.IsWSLEnvironment()
-	sysboxReady := dockerx.IsSysboxAvailable(wslDistro)
-
-	var modeName string
-	if sysboxReady {
-		if inWSL {
-			modeName = "WSL2 Native Mode (Sysbox Runtime, Unprivileged)"
-		} else if wslDistro != "" && wslDistro != "native" {
-			modeName = fmt.Sprintf("WSL2 Mode (%s, Sysbox Runtime)", wslDistro)
-		} else {
-			modeName = "Native Linux Mode (Sysbox Runtime)"
-		}
-	} else if inWSL || (wslDistro != "" && wslDistro != "native") {
-		if wslDistro != "" && wslDistro != "native" {
-			modeName = fmt.Sprintf("WSL2 Mode (%s, Privileged Fallback)", wslDistro)
-		} else {
-			modeName = "WSL2 Native Mode (Standard runc / Privileged Fallback)"
-		}
-	} else {
-		modeName = "Docker Desktop / Local Mode (Privileged)"
-	}
-
-	cliio.Printf("\nStarting LabOps in %s...\n", modeName)
-	cliio.Println("--------------------------------------------------")
-
 	if !dockerx.EnsureReady(wslDistro, os.Stdout, os.Stderr, cliio.Printf) {
 		cliio.Println("Error: Docker daemon did not respond in time.")
 		cliio.Println("Please ensure Docker is running or start Docker inside WSL2.")
 		return false
 	}
+	if !dockerx.IsSysboxAvailable(wslDistro) {
+		target := "the native Linux Docker engine"
+		if wslDistro != "" && wslDistro != "native" {
+			target = fmt.Sprintf("WSL2 distro %q", wslDistro)
+		}
+		cliio.Printf("Error: Sysbox (sysbox-runc) is required in %s. LabOps will not start privileged containers.\n", target)
+		return false
+	}
+
+	modeName := "Native Linux Mode (Sysbox Runtime)"
+	if wslDistro != "" && wslDistro != "native" {
+		modeName = fmt.Sprintf("WSL2 Mode (%s, Sysbox Runtime)", wslDistro)
+	}
+	cliio.Printf("\nStarting LabOps in %s...\n", modeName)
+	cliio.Println("--------------------------------------------------")
 
 	if health.IsAlreadyHealthy() {
-		_ = daemon.EnsureRunning(cfg.Channel, cfg)
+		_ = daemon.EnsureRunning(cfg.Channel, cfg, wslDistro)
 		cliio.Println("LabOps is already running at http://localhost:3000")
 		_ = platform.OpenBrowser("http://localhost:3000")
 		return true
@@ -314,7 +294,7 @@ func startNativeStack(cfg config.Config, wslDistro string) bool {
 	cliio.Println("done.")
 
 	cliio.Print("[3/4] Starting LabOps web server & UI... ")
-	if err := daemon.EnsureRunning(cfg.Channel, cfg); err != nil {
+	if err := daemon.EnsureRunning(cfg.Channel, cfg, wslDistro); err != nil {
 		cliio.Println("FAILED")
 		cliio.Printf("Error starting LabOps daemon: %v\n", err)
 		return false
@@ -352,6 +332,19 @@ func StartDockerMode(cfg config.Config) bool {
 }
 
 func startDockerMode(cfg config.Config) bool {
+	if runtime.GOOS == "darwin" {
+		cliio.Println("Error: LabOps labs require Sysbox on native Linux or inside WSL2 on Windows; macOS Docker Desktop is not supported.")
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		if wslAvailable, distro := platform.CheckWSL2Available(); wslAvailable {
+			cliio.Printf("Windows uses WSL2 distro %q for the Sysbox Docker engine.\n", distro)
+			return startWSL2Mode(cfg, distro)
+		}
+		cliio.Println("Error: Windows requires a WSL2 distro with systemd and Sysbox; Docker Desktop is not supported.")
+		return false
+	}
+
 	if !platform.CheckDependency("docker") {
 		if wslAvailable, distro := platform.CheckWSL2Available(); wslAvailable {
 			cliio.Printf("Host 'docker' CLI not found, but detected WSL2 (%s).\n", distro)
@@ -368,7 +361,7 @@ func startDockerMode(cfg config.Config) bool {
 			return false
 		}
 		cliio.Println("Error: 'docker' CLI is not found in PATH.")
-		cliio.Println("Please install Docker Desktop or ensure docker is in your PATH.")
+		cliio.Println("Please install Docker Engine or ensure docker is in your PATH.")
 		return false
 	}
 
@@ -388,7 +381,7 @@ func startDockerMode(cfg config.Config) bool {
 			return false
 		}
 		cliio.Println("Error: Docker daemon is not running.")
-		cliio.Println("Please start Docker Desktop or start Docker inside WSL2 and try again.")
+		cliio.Println("Please start Docker Engine or start Docker inside WSL2 and try again.")
 		return false
 	}
 

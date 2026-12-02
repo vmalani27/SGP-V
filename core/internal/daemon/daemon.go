@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -25,6 +27,7 @@ import (
 type State struct {
 	PID       int    `json:"pid"`
 	Channel   string `json:"channel"`
+	WSLDistro string `json:"wsl_distro,omitempty"`
 	StartedAt string `json:"started_at"`
 }
 
@@ -74,9 +77,9 @@ func IsRunning() (bool, int) {
 	return true, st.PID
 }
 
-func EnsureRunning(channel string, cfg config.Config) error {
+func EnsureRunning(channel string, cfg config.Config, wslDistro string) error {
 	if running, _ := IsRunning(); running {
-		if st, err := ReadState(); err == nil && st.Channel == channel {
+		if st, err := ReadState(); err == nil && st.Channel == channel && st.WSLDistro == wslDistro {
 			return nil
 		}
 		_, _ = Stop()
@@ -92,25 +95,18 @@ func EnsureRunning(channel string, cfg config.Config) error {
 		return fmt.Errorf("resolve daemon log path: %w", err)
 	}
 
-	if fi, sErr := os.Stat(logPath); sErr == nil && fi.Size() > 2*1024*1024 {
-		_ = os.Rename(logPath, logPath+".old")
-	}
-
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return fmt.Errorf("open daemon log: %w", err)
-	}
-	defer logFile.Close()
+	rotateLogIfNeeded(logPath, maxDaemonLogAge, maxDaemonLogBytes)
 
 	cmd := exec.Command(exe, "_daemon")
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
 	cmd.Env = append(
 		os.Environ(),
 		"LABOPS_CHANNEL="+channel,
 		"CDN_URL="+cfg.CDNURL,
 		"LABOPS_CONTENT_DIR="+config.ContentDir(),
 	)
+	if wslDistro != "" && wslDistro != "native" {
+		cmd.Env = append(cmd.Env, "LABOPS_WSL_DISTRO="+wslDistro)
+	}
 	platform.SetDetachedSysProcAttr(cmd)
 
 	if err := cmd.Start(); err != nil {
@@ -120,6 +116,7 @@ func EnsureRunning(channel string, cfg config.Config) error {
 	_ = WriteState(State{
 		PID:       cmd.Process.Pid,
 		Channel:   channel,
+		WSLDistro: wslDistro,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 	_ = cmd.Process.Release()
@@ -161,8 +158,119 @@ func ReadLogs(tailLines int) string {
 	return TailLogString(string(data), tailLines)
 }
 
+const (
+	maxDaemonLogAge   = time.Hour
+	maxDaemonLogBytes = 2 * 1024 * 1024
+)
+
+type rotatingLogWriter struct {
+	mu       sync.Mutex
+	path     string
+	maxAge   time.Duration
+	maxBytes int64
+	now      func() time.Time
+	file     *os.File
+	size     int64
+	openedAt time.Time
+}
+
+func rotateLogIfNeeded(logPath string, maxAge time.Duration, maxBytes int64) {
+	fi, err := os.Stat(logPath)
+	if err != nil || fi.Size() == 0 {
+		return
+	}
+	if (maxBytes > 0 && fi.Size() > maxBytes) || (maxAge > 0 && time.Since(fi.ModTime()) >= maxAge) {
+		_ = os.Remove(logPath + ".old")
+		_ = os.Rename(logPath, logPath+".old")
+	}
+}
+
+func newRotatingLogWriter(path string, maxAge time.Duration, maxBytes int64) (*rotatingLogWriter, error) {
+	return newRotatingLogWriterWithClock(path, maxAge, maxBytes, time.Now)
+}
+
+func newRotatingLogWriterWithClock(path string, maxAge time.Duration, maxBytes int64, now func() time.Time) (*rotatingLogWriter, error) {
+	if now == nil {
+		now = time.Now
+	}
+	w := &rotatingLogWriter{
+		path:     path,
+		maxAge:   maxAge,
+		maxBytes: maxBytes,
+		now:      now,
+	}
+	if err := w.openLocked(); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+func (w *rotatingLogWriter) openLocked() error {
+	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	w.file = f
+	w.size = 0
+	w.openedAt = w.now()
+	if fi, err := f.Stat(); err == nil {
+		w.size = fi.Size()
+		if fi.Size() > 0 {
+			w.openedAt = fi.ModTime()
+		}
+	}
+	return nil
+}
+
+func (w *rotatingLogWriter) rotateLocked() error {
+	if w.file != nil {
+		_ = w.file.Close()
+		w.file = nil
+	}
+	_ = os.Remove(w.path + ".old")
+	_ = os.Rename(w.path, w.path+".old")
+	return w.openLocked()
+}
+
+func (w *rotatingLogWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file == nil {
+		if err := w.openLocked(); err != nil {
+			return 0, err
+		}
+	}
+	if w.size > 0 && ((w.maxAge > 0 && w.now().Sub(w.openedAt) >= w.maxAge) || (w.maxBytes > 0 && w.size+int64(len(p)) > w.maxBytes)) {
+		if err := w.rotateLocked(); err != nil {
+			return 0, err
+		}
+	}
+	n, err := w.file.Write(p)
+	w.size += int64(n)
+	return n, err
+}
+
+func (w *rotatingLogWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file == nil {
+		return nil
+	}
+	err := w.file.Close()
+	w.file = nil
+	return err
+}
+
 func Run(cfg config.Config) bool {
-	logger := log.New(os.Stdout, "", log.LstdFlags)
+	var logOut io.Writer = os.Stdout
+	if logPath, err := config.DaemonLogPath(); err == nil {
+		if rotator, rErr := newRotatingLogWriter(logPath, maxDaemonLogAge, maxDaemonLogBytes); rErr == nil {
+			defer rotator.Close()
+			logOut = rotator
+		}
+	}
+	log.SetOutput(logOut)
+	logger := log.New(logOut, "", log.LstdFlags)
 	contentDir := config.ContentDir()
 
 	interval := 15 * time.Minute
@@ -174,9 +282,11 @@ func Run(cfg config.Config) bool {
 		}
 	}
 
+	wslDistro := strings.TrimSpace(os.Getenv("LABOPS_WSL_DISTRO"))
 	_ = WriteState(State{
 		PID:       os.Getpid(),
 		Channel:   cfg.Channel,
+		WSLDistro: wslDistro,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 	defer RemoveState()
@@ -195,22 +305,26 @@ func Run(cfg config.Config) bool {
 		logger.Printf("[api] could not resolve LabOps dir: %v", err)
 		labOpsDir = ""
 	}
-	wslDistro := ""
-	if available, distro := platform.CheckWSL2Available(); available {
-		wslDistro = distro
+	if wslDistro == "" {
+		if available, distro := platform.CheckWSL2Available(); available {
+			wslDistro = distro
+		}
 	}
 	orchService := orchestrator.NewService(orchestrator.ConfigFrom(cfg, wslDistro))
 	srv := server.New(server.Options{
 		ContentStore:       content.NewStore(contentDir),
 		UserStore:          userstate.NewStore(labOpsDir),
-		OrchestratorURL:    cfg.OrchestratorURL,
 		GitURL:             cfg.GitURL,
 		NativeOrchestrator: orchService.Handler(),
 		UIHandler:          ui.Handler(),
 	})
-	httpAddr := ":3000"
+	httpAddr := "127.0.0.1:3000"
 	if raw := strings.TrimSpace(os.Getenv("LABOPS_API_PORT")); raw != "" {
-		httpAddr = ":" + raw
+		if strings.Contains(raw, ":") {
+			httpAddr = raw
+		} else {
+			httpAddr = "127.0.0.1:" + raw
+		}
 	}
 	httpSrv := &http.Server{
 		Addr:    httpAddr,

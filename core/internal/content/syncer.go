@@ -32,11 +32,20 @@ type VersionInfo struct {
 // Syncer manages CDN/local curriculum content synchronization with ETag caching.
 type Syncer struct {
 	Client     *http.Client
+	LogFn      func(format string, args ...any)
 	cdnURL     string
 	channel    string
 	contentDir string
 	interval   time.Duration
 	lastETag   string
+}
+
+func (s *Syncer) printf(format string, args ...any) {
+	if s.LogFn != nil {
+		s.LogFn(format, args...)
+		return
+	}
+	fmt.Printf(format+"\n", args...)
 }
 
 // NewSyncer constructs a Syncer configured for the given CDN, channel, and directory.
@@ -327,7 +336,7 @@ func (s *Syncer) SyncOnce(verbose bool) error {
 		remoteInfo, remoteETag, notModified, err := s.fetchManifestOrVersion()
 		if notModified {
 			if verbose {
-				fmt.Printf("Course content is up to date (version %s)\n", currentVer)
+				s.printf("Course content is up to date (version %s)", currentVer)
 			}
 			return nil
 		}
@@ -349,7 +358,7 @@ func (s *Syncer) SyncOnce(verbose bool) error {
 	if info == nil {
 		if currentVer != "" {
 			if verbose {
-				fmt.Printf("Course content: Using offline cache (version %s)\n", currentVer)
+				s.printf("Course content: Using offline cache (version %s)", currentVer)
 			}
 			return nil
 		}
@@ -358,7 +367,7 @@ func (s *Syncer) SyncOnce(verbose bool) error {
 
 	if info.Version == "" || info.Version == "dev" || info.Version == "stable" {
 		if verbose {
-			fmt.Printf("Course content: No published content version in manifest (%s)\n", info.Version)
+			s.printf("Course content: No published content version in manifest (%s)", info.Version)
 		}
 		return nil
 	}
@@ -369,13 +378,13 @@ func (s *Syncer) SyncOnce(verbose bool) error {
 			s.lastETag = etag
 		}
 		if verbose {
-			fmt.Printf("Course content is up to date (version %s)\n", currentVer)
+			s.printf("Course content is up to date (version %s)", currentVer)
 		}
 		return nil
 	}
 
 	if verbose {
-		fmt.Printf("Updating course content to version %s...\n", info.Version)
+		s.printf("Updating course content to version %s...", info.Version)
 	}
 
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
@@ -503,7 +512,7 @@ func (s *Syncer) SyncOnce(verbose bool) error {
 	}
 
 	if verbose {
-		fmt.Printf("Course content installed successfully (version %s)\n", info.Version)
+		s.printf("Course content installed successfully (version %s)", info.Version)
 	}
 	return nil
 }
@@ -512,6 +521,9 @@ func (s *Syncer) SyncOnce(verbose bool) error {
 func (s *Syncer) RunLoop(stopCh <-chan struct{}, logFn func(format string, args ...any)) {
 	if logFn == nil {
 		logFn = func(string, ...any) {}
+	}
+	if s.LogFn == nil {
+		s.LogFn = logFn
 	}
 	logFn("[content-sync] Starting background sync (channel=%s, cdn=%s, dir=%s, interval=%v)", s.channel, s.cdnURL, s.contentDir, s.interval)
 

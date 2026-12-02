@@ -4,11 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
-	"strings"
-	"time"
 
 	"labops/internal/content"
-	"labops/internal/orchestrator"
 	"labops/internal/userstate"
 )
 
@@ -16,17 +13,14 @@ var allowedOriginPattern = regexp.MustCompile(`^https?://(localhost|127\.0\.0\.1
 
 // Options configures the dependencies for the LabOps HTTP server.
 type Options struct {
-	ContentStore    *content.Store
-	UserStore       *userstate.Store
-	OrchestratorURL string // legacy base URL for the Python orchestrator fallback. Empty disables WS proxy.
-	GitURL          string // base URL of the git server, e.g. "http://git-server:3000". Empty disables git proxy.
+	ContentStore *content.Store
+	UserStore    *userstate.Store
+	GitURL       string // base URL of the git server, e.g. "http://git-server:3000". Empty disables git proxy.
 	// GitHTTPClient overrides the HTTP client used for git proxy requests.
 	// When nil, a default client with a 60-second timeout is used.
 	// Inject a custom client in tests to avoid real TCP connections.
 	GitHTTPClient *http.Client
-	// OrchestratorHTTPClient overrides the HTTP client used for orchestrator proxy requests.
-	OrchestratorHTTPClient *http.Client
-	// NativeOrchestrator, when set, serves orchestrator routes locally instead of proxying.
+	// NativeOrchestrator serves lab and demo routes locally.
 	NativeOrchestrator http.Handler
 	// UIHandler, when set, serves the embedded static frontend at "/" and unmatched routes.
 	UIHandler http.Handler
@@ -36,10 +30,8 @@ type Options struct {
 type Server struct {
 	content   *content.Store
 	user      *userstate.Store
-	orchURL   string
 	gitURL    string
 	gitClient *http.Client
-	orchProxy http.Handler
 	nativeOrc http.Handler
 	uiHandler http.Handler
 	mux       *http.ServeMux
@@ -55,19 +47,11 @@ func New(opts Options) *Server {
 	s := &Server{
 		content:   opts.ContentStore,
 		user:      opts.UserStore,
-		orchURL:   opts.OrchestratorURL,
 		gitURL:    opts.GitURL,
 		gitClient: gc,
 		nativeOrc: opts.NativeOrchestrator,
 		uiHandler: opts.UIHandler,
 		mux:       http.NewServeMux(),
-	}
-	if strings.TrimSpace(opts.OrchestratorURL) != "" {
-		orchClient := opts.OrchestratorHTTPClient
-		if orchClient == nil {
-			orchClient = &http.Client{Timeout: 300 * time.Second}
-		}
-		s.orchProxy = orchestrator.NewWithClient(opts.OrchestratorURL, orchClient).Handler()
 	}
 	s.registerRoutes()
 	s.handler = withLocalhostCORS(s.mux)
@@ -96,27 +80,12 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/user/enroll", s.handleEnrollCourse)
 	s.mux.HandleFunc("POST /api/user/progress", s.handleUserProgress)
 
-	// Proxy endpoints
-	if s.nativeOrc == nil {
-		s.mux.HandleFunc("/ws/terminal", s.handleWSTerminal)
-	}
+	// Service endpoints
 	s.mux.HandleFunc("/git/", s.handleGitProxy)
 
-	if s.nativeOrc != nil {
-		for _, prefix := range []string{"/health", "/labs", "/demos", "/schemas", "/ws"} {
-			s.mux.Handle(prefix, s.nativeOrc)
-			s.mux.Handle(prefix+"/", s.nativeOrc)
-		}
-	} else {
-		// Orchestrator proxy (health, labs, demos, schemas)
-		s.mux.HandleFunc("/health", s.handleOrchestratorProxy)
-		s.mux.HandleFunc("/health/{rest...}", s.handleOrchestratorProxy)
-		s.mux.HandleFunc("/labs", s.handleOrchestratorProxy)
-		s.mux.HandleFunc("/labs/{rest...}", s.handleOrchestratorProxy)
-		s.mux.HandleFunc("/demos", s.handleOrchestratorProxy)
-		s.mux.HandleFunc("/demos/{rest...}", s.handleOrchestratorProxy)
-		s.mux.HandleFunc("/schemas", s.handleOrchestratorProxy)
-		s.mux.HandleFunc("/schemas/{rest...}", s.handleOrchestratorProxy)
+	for _, prefix := range []string{"/health", "/labs", "/demos", "/schemas", "/ws"} {
+		s.mux.Handle(prefix, s.nativeOrchestratorHandler())
+		s.mux.Handle(prefix+"/", s.nativeOrchestratorHandler())
 	}
 
 	if s.uiHandler != nil {
@@ -124,12 +93,13 @@ func (s *Server) registerRoutes() {
 	}
 }
 
-func (s *Server) handleOrchestratorProxy(w http.ResponseWriter, r *http.Request) {
-	if s.orchProxy == nil {
-		writeError(w, http.StatusServiceUnavailable, "orchestrator not configured")
-		return
+func (s *Server) nativeOrchestratorHandler() http.Handler {
+	if s.nativeOrc != nil {
+		return s.nativeOrc
 	}
-	s.orchProxy.ServeHTTP(w, r)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusServiceUnavailable, "native orchestrator not configured")
+	})
 }
 
 func withLocalhostCORS(next http.Handler) http.Handler {

@@ -128,10 +128,11 @@ func isWSLEnvironment() bool {
 // IsSysboxAvailable checks if sysbox-runc is available and functional.
 func IsSysboxAvailable(wslDistro string) bool {
 	if runtime.GOOS == "windows" && wslDistro != "" && wslDistro != "native" {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "wsl.exe", "-d", wslDistro, "sh", "-c", "[ -x /usr/bin/sysbox-runc ] && [ $(grep -i 'seccomp_filters' /proc/1/status 2>/dev/null | awk '{print $2}') -eq 0 ]")
-		return cmd.Run() == nil
+		cmd := exec.CommandContext(ctx, "wsl.exe", "-d", wslDistro, "sh", "-c", "[ -x /usr/bin/sysbox-runc ] && awk '/^Seccomp_filters:/ { if ($2 != \"0\") exit 1 }' /proc/1/status && docker info --format '{{json .Runtimes}}' | grep -q sysbox-runc")
+		_, err := cmd.Output()
+		return err == nil
 	}
 
 	// If in WSL, verify PID 1 does not have conflicting seccomp filters (e.g. mirrored networking)
@@ -150,14 +151,14 @@ func IsSysboxAvailable(wslDistro string) bool {
 		}
 	}
 
-	// Check if sysbox-runc binary exists
+	// Check if sysbox-runc binary exists.
 	if _, err := exec.LookPath("sysbox-runc"); err != nil {
 		if _, err := os.Stat("/usr/bin/sysbox-runc"); err != nil {
 			return false
 		}
 	}
 
-	// Check if Docker daemon has sysbox-runc registered in its runtimes
+	// Check the selected local Docker daemon's registered runtimes.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "docker", "info", "--format", "{{.Runtimes}}")

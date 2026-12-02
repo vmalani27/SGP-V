@@ -710,6 +710,12 @@ export const api = {
         `/demos/${demoId}/ports/${port}?user_id=${userId}`
       );
     },
+    getOpenPorts: async (demoId: string) => {
+      const userId = await getUserId();
+      return orchestratorFetch<{ open_ports: number[]; demo_id: string }>(
+        `/demos/${demoId}/open-ports?user_id=${userId}`
+      );
+    },
     reset: async (demoId: string) => {
       const userId = await getUserId();
       return orchestratorFetch<{ status: string }>(`/demos/${demoId}/reset?user_id=${userId}`, {

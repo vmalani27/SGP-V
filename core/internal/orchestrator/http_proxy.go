@@ -6,12 +6,35 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 )
+
+var hopByHop = map[string]bool{
+	"Connection":          true,
+	"Keep-Alive":          true,
+	"Proxy-Authenticate":  true,
+	"Proxy-Authorization": true,
+	"Te":                  true,
+	"Trailers":            true,
+	"Transfer-Encoding":   true,
+	"Upgrade":             true,
+}
+
+func copyHeaders(dst, src http.Header) {
+	for key, values := range src {
+		if hopByHop[http.CanonicalHeaderKey(key)] {
+			continue
+		}
+		for _, value := range values {
+			dst.Add(key, value)
+		}
+	}
+}
 
 func (s *Service) runCLIWithInput(timeout time.Duration, input []byte, args ...string) cliResult {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -51,7 +74,8 @@ func (s *Service) handleLabProxy(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, http.StatusNotFound, "lab session not running")
 		return
 	}
-	s.proxyHTTP(w, r, info, port, "lab session "+sessionID)
+	prefix := fmt.Sprintf("/labs/%s/proxy/%d", sessionID, port)
+	s.proxyHTTP(w, r, info, port, "lab session "+sessionID, prefix)
 }
 
 func (s *Service) handleDemoProxy(w http.ResponseWriter, r *http.Request) {
@@ -66,10 +90,19 @@ func (s *Service) handleDemoProxy(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, http.StatusBadRequest, "invalid port")
 		return
 	}
-	s.proxyHTTP(w, r, info, port, "demo "+name)
+	prefix := fmt.Sprintf("/demos/%s/proxy/%d", name, port)
+	s.proxyHTTP(w, r, info, port, "demo "+name, prefix)
 }
 
-func (s *Service) proxyHTTP(w http.ResponseWriter, r *http.Request, info containerInfo, port int, label string) {
+var defaultProxyTransport = &http.Transport{
+	DialContext: (&net.Dialer{Timeout: 1 * time.Second}).DialContext,
+}
+
+func noRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+func (s *Service) proxyHTTP(w http.ResponseWriter, r *http.Request, info containerInfo, port int, label, proxyPrefix string) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 	if err != nil {
 		writeDetail(w, http.StatusBadRequest, "could not read request body")
@@ -88,28 +121,34 @@ func (s *Service) proxyHTTP(w http.ResponseWriter, r *http.Request, info contain
 		target += "?" + r.URL.RawQuery
 	}
 
-	if info.IP != "" {
+	canDirectDial := s.proxyClient != nil || (info.IP != "" && (s.cfg.WSLDistro == "" || s.cfg.WSLDistro == "native"))
+	if canDirectDial && info.IP != "" {
 		req, reqErr := http.NewRequestWithContext(r.Context(), r.Method, target, bytes.NewReader(body))
 		if reqErr == nil {
 			copyHeaders(req.Header, r.Header)
-			client := s.proxyClient
-			if client == nil {
-				client = &http.Client{Timeout: 15 * time.Second}
+			var client http.Client
+			if s.proxyClient != nil {
+				client = *s.proxyClient
+			} else {
+				client = http.Client{
+					Transport: defaultProxyTransport,
+					Timeout:   15 * time.Second,
+				}
+			}
+			if client.CheckRedirect == nil {
+				client.CheckRedirect = noRedirect
 			}
 			resp, doErr := client.Do(req)
 			if doErr == nil {
-				copyProxyResponse(w, resp)
+				copyProxyResponse(w, resp, proxyPrefix)
 				return
 			}
-			err = doErr
-		} else {
-			err = reqErr
 		}
 	}
 
-	curlArgs := []string{"exec", "-i", info.Name, "curl", "-sS", "-i", "--max-time", "15", "-X", r.Method}
+	curlArgs := []string{"exec", "-i", info.Name, "curl", "--raw", "-sS", "-i", "--max-time", "15", "-X", r.Method}
 	for key, values := range r.Header {
-		if hopByHop[key] || strings.EqualFold(key, "Host") || strings.EqualFold(key, "Content-Length") {
+		if hopByHop[http.CanonicalHeaderKey(key)] || strings.EqualFold(key, "Host") || strings.EqualFold(key, "Content-Length") {
 			continue
 		}
 		for _, value := range values {
@@ -122,14 +161,16 @@ func (s *Service) proxyHTTP(w http.ResponseWriter, r *http.Request, info contain
 	}
 	curlArgs = append(curlArgs, curlURL)
 	payload := body
-	if len(payload) == 0 && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {
-		curlArgs = append(curlArgs, "--data-binary", "@-")
-	} else if len(payload) > 0 {
+	if len(payload) > 0 || r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
 		curlArgs = append(curlArgs, "--data-binary", "@-")
 	}
 	result := s.runCLIWithInput(20*time.Second, payload, curlArgs...)
 	if result.err != nil {
-		writeDetail(w, http.StatusBadGateway, fmt.Sprintf("cannot reach %s: %v", label, err))
+		reason := strings.TrimSpace(result.stderr)
+		if reason == "" {
+			reason = result.err.Error()
+		}
+		writeDetail(w, http.StatusBadGateway, fmt.Sprintf("cannot reach %s: %s", label, reason))
 		return
 	}
 	curlReq, reqErr := http.NewRequest(r.Method, curlURL, nil)
@@ -137,12 +178,28 @@ func (s *Service) proxyHTTP(w http.ResponseWriter, r *http.Request, info contain
 		writeDetail(w, http.StatusBadGateway, fmt.Sprintf("cannot parse %s response: %v", label, reqErr))
 		return
 	}
-	resp, readErr := http.ReadResponse(bufio.NewReader(bytes.NewReader([]byte(result.stdout))), curlReq)
+	rawResp := stripInterimHTTPBlocks([]byte(result.stdout))
+	resp, readErr := http.ReadResponse(bufio.NewReader(bytes.NewReader(rawResp)), curlReq)
 	if readErr != nil {
 		writeDetail(w, http.StatusBadGateway, fmt.Sprintf("cannot parse %s response: %v", label, readErr))
 		return
 	}
-	copyProxyResponse(w, resp)
+	copyProxyResponse(w, resp, proxyPrefix)
+}
+
+func stripInterimHTTPBlocks(raw []byte) []byte {
+	for bytes.HasPrefix(raw, []byte("HTTP/1.1 100 ")) || bytes.HasPrefix(raw, []byte("HTTP/1.0 100 ")) || bytes.HasPrefix(raw, []byte("HTTP/1.1 103 ")) {
+		if idx := bytes.Index(raw, []byte("\r\n\r\n")); idx >= 0 {
+			raw = raw[idx+4:]
+			continue
+		}
+		if idx := bytes.Index(raw, []byte("\n\n")); idx >= 0 {
+			raw = raw[idx+2:]
+			continue
+		}
+		break
+	}
+	return raw
 }
 
 func proxyHost(info containerInfo) string {
@@ -152,13 +209,16 @@ func proxyHost(info containerInfo) string {
 	return info.Name
 }
 
-func copyProxyResponse(w http.ResponseWriter, resp *http.Response) {
+func copyProxyResponse(w http.ResponseWriter, resp *http.Response, proxyPrefix string) {
 	defer resp.Body.Close()
 	for key, values := range resp.Header {
-		if hopByHop[key] {
+		if hopByHop[http.CanonicalHeaderKey(key)] {
 			continue
 		}
 		for _, value := range values {
+			if strings.EqualFold(key, "Location") && strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") && proxyPrefix != "" {
+				value = strings.TrimRight(proxyPrefix, "/") + value
+			}
 			w.Header().Add(key, value)
 		}
 	}

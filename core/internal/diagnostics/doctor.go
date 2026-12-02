@@ -23,6 +23,8 @@ func Run() bool {
 	var ram, disk float64
 	var dockerHostRunning bool
 	var wslReady bool
+	var wslDistro string
+	var sysboxReady bool
 	var isHealthy bool
 
 	wg.Add(4)
@@ -44,9 +46,20 @@ func Run() bool {
 
 	go func() {
 		defer wg.Done()
-		dockerHostRunning = dockerx.IsDaemonRunning()
-		if !dockerHostRunning && runtime.GOOS == "windows" {
-			wslReady, _ = dockerx.CheckWSLDockerReady()
+		if runtime.GOOS == "windows" {
+			wslReady, wslDistro = platform.CheckWSL2Available()
+			if wslReady {
+				_, _, err := dockerx.RunCmd(wslDistro, "info")
+				dockerHostRunning = err == nil
+				if dockerHostRunning {
+					sysboxReady = dockerx.IsSysboxAvailable(wslDistro)
+				}
+			}
+		} else {
+			dockerHostRunning = dockerx.IsDaemonRunning()
+			if dockerHostRunning && runtime.GOOS == "linux" {
+				sysboxReady = dockerx.IsSysboxAvailable("")
+			}
 		}
 		isHealthy = health.IsAlreadyHealthy()
 	}()
@@ -91,16 +104,23 @@ func Run() bool {
 	engineOk := false
 	var engineDetail string
 
-	if dockerHostRunning || wslReady {
+	if dockerHostRunning {
 		engineOk = true
-		engineDetail = "Ready"
+		if runtime.GOOS == "windows" {
+			engineDetail = fmt.Sprintf("WSL2 Docker ready (%s)", wslDistro)
+		} else {
+			engineDetail = "Ready"
+		}
 	} else {
-		if platform.CheckDependency("docker") {
+		if runtime.GOOS == "windows" {
+			engineDetail = "WSL2 distro with systemd/Docker not available"
+			failureHints = append(failureHints, "Install or select a WSL2 Linux distro with systemd; Docker Desktop is not a supported lab runtime.")
+		} else if platform.CheckDependency("docker") {
 			engineDetail = "Stopped (Docker Engine is not running)"
-			failureHints = append(failureHints, "Start Docker Desktop or start Docker inside your terminal ('sudo service docker start').")
+			failureHints = append(failureHints, "Start the local Docker Engine ('sudo systemctl start docker').")
 		} else {
 			engineDetail = "Docker not installed"
-			failureHints = append(failureHints, "Install Docker Desktop to run container labs.")
+			failureHints = append(failureHints, "Install Docker Engine and Sysbox to run container labs.")
 		}
 	}
 
@@ -109,6 +129,22 @@ func Run() bool {
 	} else {
 		allPassed = false
 		cliio.Printf("  [FAIL] %-21s %s\n", "Lab Runtime Engine", engineDetail)
+	}
+
+	sysboxOk := sysboxReady
+	sysboxDetail := "Registered in Docker"
+	if !dockerHostRunning {
+		sysboxOk = false
+		sysboxDetail = "Cannot verify without the required Docker engine"
+	} else if !sysboxReady {
+		sysboxDetail = "sysbox-runc is missing or not registered"
+		failureHints = append(failureHints, "Run 'labops setup' to install/register Sysbox in the selected WSL2 or Linux Docker engine.")
+	}
+	if sysboxOk {
+		cliio.Printf("  [OK]   %-21s %s\n", "Container Isolation", sysboxDetail)
+	} else {
+		allPassed = false
+		cliio.Printf("  [FAIL] %-21s %s\n", "Container Isolation", sysboxDetail)
 	}
 
 	portOk := false

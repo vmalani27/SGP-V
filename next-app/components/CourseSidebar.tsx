@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter, useSearchParams, usePathname } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { api, type CourseMeta } from '@/lib/api';
 import type { ContentCourse } from '@/lib/content-types';
 import { useAuth } from '@/lib/auth-context';
 import { computeCurriculumStatus } from '@/lib/curriculum';
+import { useLivePathname } from '@/lib/route-params';
 import {
   cleanTitle,
   getModuleChapterTree,
@@ -15,7 +16,7 @@ import { SidebarChapterItem } from '@/components/SidebarChapterItem';
 
 export default function CourseSidebar({ courseIdParam }: { courseIdParam: string }) {
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = useLivePathname();
   const searchParams = useSearchParams();
   const chapterParam = searchParams.get('chapter');
   const labParam = searchParams.get('lab');

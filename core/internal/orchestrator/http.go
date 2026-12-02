@@ -49,6 +49,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("POST /demos/{name}/reset", s.withAuth(s.handleResetDemo))
 	mux.HandleFunc("DELETE /demos/{name}", s.withAuth(s.handleDestroyDemo))
 	mux.HandleFunc("GET /demos/{name}/ports/{port}", s.withAuth(s.handleDemoPort))
+	mux.HandleFunc("GET /demos/{name}/open-ports", s.withAuth(s.handleDemoOpenPorts))
 	mux.HandleFunc("/demos/{name}/proxy/{port}", s.handleDemoProxy)
 	mux.HandleFunc("/demos/{name}/proxy/{port}/{path...}", s.handleDemoProxy)
 	mux.HandleFunc("/ws/terminal", s.handleTerminal)
@@ -195,10 +196,8 @@ func (s *Service) handleStartLab(w http.ResponseWriter, r *http.Request) {
 	}
 
 	all, _ := s.listContainers(s.cfg.LabPrefix)
-	if len(all) >= s.cfg.MaxConcurrentLabs {
-		for _, info := range all {
-			_ = s.removeContainer(info.Name)
-		}
+	if s.cfg.MaxConcurrentLabs > 0 && len(all) >= s.cfg.MaxConcurrentLabs {
+		s.evictOldestContainers(all, s.cfg.MaxConcurrentLabs-1)
 	}
 
 	sessionID := newSessionID()
@@ -222,17 +221,19 @@ func (s *Service) handleStartLab(w http.ResponseWriter, r *http.Request) {
 	session.ContainerID = normalizePtr(info.ID)
 	session.Status = StatusRunning
 
+	failStart := func(detail string) {
+		_ = s.removeContainer(containerName)
+		s.deleteSession(sessionID)
+		writeSchemaDetail(w, http.StatusInternalServerError, detail)
+	}
+
 	if len(req.PrePull) > 0 {
 		if err := s.waitForDocker(containerName); err != nil {
-			session.Status = StatusError
-			s.putSession(session)
-			writeSchemaDetail(w, http.StatusInternalServerError, err.Error())
+			failStart(err.Error())
 			return
 		}
 		if err := s.prePullImages(containerName, req.PrePull); err != nil {
-			session.Status = StatusError
-			s.putSession(session)
-			writeSchemaDetail(w, http.StatusInternalServerError, err.Error())
+			failStart(err.Error())
 			return
 		}
 	} else if len(req.Setup) > 0 {
@@ -244,9 +245,7 @@ func (s *Service) handleStartLab(w http.ResponseWriter, r *http.Request) {
 	for _, setup := range req.Setup {
 		code, output, execErr := s.execScript(containerName, "root", setup.Command)
 		if execErr != nil || code != 0 {
-			session.Status = StatusError
-			s.putSession(session)
-			writeSchemaDetail(w, http.StatusInternalServerError, fmt.Sprintf("Setup command failed (exit %d): %s: %s", code, setup.Command, output))
+			failStart(fmt.Sprintf("Setup command failed (exit %d): %s: %s", code, setup.Command, output))
 			return
 		}
 	}
@@ -254,9 +253,7 @@ func (s *Service) handleStartLab(w http.ResponseWriter, r *http.Request) {
 		_, _, _ = s.execScript(containerName, "root", "if [ -d /home/student ]; then chown -R student:student /home/student; fi")
 	}
 	if err := s.activateLab(containerName, number); err != nil {
-		session.Status = StatusError
-		s.putSession(session)
-		writeSchemaDetail(w, http.StatusInternalServerError, err.Error())
+		failStart(err.Error())
 		return
 	}
 
@@ -315,11 +312,24 @@ func (s *Service) handleLabByKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleGetLab(w http.ResponseWriter, r *http.Request) {
-	session, ok := s.getSession(r.PathValue("session_id"))
+	id := r.PathValue("session_id")
+	session, ok := s.getSession(id)
 	if !ok {
 		writeDetail(w, http.StatusNotFound, "Session not found")
 		return
 	}
+	info, err := s.inspectContainer(session.ContainerName)
+	if err != nil {
+		s.deleteSession(id)
+		writeDetail(w, http.StatusNotFound, "Session not found")
+		return
+	}
+	if info.Running {
+		session.Status = StatusRunning
+	} else {
+		session.Status = StatusStopped
+	}
+	s.putSession(session)
 	writeJSON(w, http.StatusOK, s.refreshSession(session))
 }
 
@@ -574,10 +584,9 @@ func (s *Service) handleCreateDemo(w http.ResponseWriter, r *http.Request) {
 
 	labs, _ := s.listContainers(s.cfg.LabPrefix)
 	demos, _ := s.listContainers(s.cfg.DemoPrefix)
-	if len(labs)+len(demos) >= s.cfg.MaxConcurrentLabs {
-		for _, info := range append(labs, demos...) {
-			_ = s.removeContainer(info.Name)
-		}
+	combined := append(labs, demos...)
+	if s.cfg.MaxConcurrentLabs > 0 && len(combined) >= s.cfg.MaxConcurrentLabs {
+		s.evictOldestContainers(combined, s.cfg.MaxConcurrentLabs-1)
 	}
 
 	name := s.cfg.DemoPrefix + "-" + newSessionID()
@@ -689,4 +698,14 @@ func (s *Service) handleDemoPort(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"open": s.portOpen(name.Name, port), "port": port, "container": name.Name})
+}
+
+func (s *Service) handleDemoOpenPorts(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("name")
+	info, ok := s.resolveDemo(id, r.URL.Query().Get("user_id"))
+	if !ok || !info.Running {
+		writeJSON(w, http.StatusOK, map[string]any{"open_ports": []int{}, "demo_id": id})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"open_ports": s.listeningPorts(info.Name), "demo_id": id, "container": info.Name})
 }

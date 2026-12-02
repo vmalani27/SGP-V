@@ -8,12 +8,11 @@ import (
 
 // Config holds resolved runtime configuration for the LabOps CLI.
 type Config struct {
-	Channel         string
-	CDNURL          string
-	Registry        string
-	DefaultChannel  string
-	OrchestratorURL string // base URL of the orchestrator service, e.g. "http://localhost:8000"
-	GitURL          string // base URL of the git server, e.g. "http://localhost:3001"
+	Channel        string
+	CDNURL         string
+	Registry       string
+	DefaultChannel string
+	GitURL         string // base URL of the git server, e.g. "http://localhost:3001"
 }
 
 // SelectedChannel determines the active release channel from CLI args, environment, or defaults.
@@ -78,12 +77,11 @@ func Resolve(defaultChannel, defaultCDNURL, defaultRegistry string, args []strin
 		defChan = "dev"
 	}
 	return Config{
-		Channel:         SelectedChannel(defChan, args),
-		CDNURL:          ResolveCDNURL(defaultCDNURL),
-		Registry:        RegistryBase(defaultRegistry),
-		DefaultChannel:  defChan,
-		OrchestratorURL: resolveEnvWithDefault("ORCHESTRATOR_URL", "http://localhost:8000"),
-		GitURL:          resolveEnvWithDefault("GIT_URL", "http://localhost:3001"),
+		Channel:        SelectedChannel(defChan, args),
+		CDNURL:         ResolveCDNURL(defaultCDNURL),
+		Registry:       RegistryBase(defaultRegistry),
+		DefaultChannel: defChan,
+		GitURL:         resolveEnvWithDefault("GIT_URL", "http://localhost:3001"),
 	}
 }
 

@@ -27,10 +27,10 @@ func EnsureWSL2Provisioned(wslDistro string, out io.Writer, errOut io.Writer, lo
 		return true
 	}
 
-	// Fast check: verify if native dockerd, docker CLI, and sysbox-runc binaries exist inside WSL2
+	// Require both the Sysbox binary and registration in this distro's Docker engine.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	cmdCheck := exec.CommandContext(ctx, "wsl.exe", "-d", wslDistro, "sh", "-c", "[ -x /usr/bin/dockerd ] && [ -x /usr/bin/docker ] && [ -f /usr/bin/sysbox-runc ]")
+	cmdCheck := exec.CommandContext(ctx, "wsl.exe", "-d", wslDistro, "sh", "-c", "[ -x /usr/bin/dockerd ] && [ -x /usr/bin/docker ] && [ -x /usr/bin/sysbox-runc ] && docker info --format '{{json .Runtimes}}' | grep -q sysbox-runc")
 	if cmdCheck.Run() == nil {
 		return true
 	}
@@ -63,7 +63,7 @@ if [ ! -x /usr/bin/dockerd ] || [ ! -x /usr/bin/docker ]; then
   apt-mark hold docker-ce docker-ce-cli containerd.io || true
 fi
 
-if [ ! -f /usr/bin/sysbox-runc ]; then
+if [ ! -x /usr/bin/sysbox-runc ]; then
   echo "Installing Sysbox CE runtime..."
   SYSBOX_VERSION="0.7.0"
   SYSBOX_URLS=(
@@ -80,26 +80,27 @@ if [ ! -f /usr/bin/sysbox-runc ]; then
     fi
   done
   if [ "$DOWNLOADED" -eq 0 ]; then
-    echo "ERROR: Failed to download Sysbox runtime from release mirrors." >&2
+		echo "ERROR: Failed to download Sysbox runtime from release mirrors." >&2
     exit 1
   fi
   systemctl stop docker docker.socket 2>/dev/null || service docker stop 2>/dev/null || true
   apt-get install -y /tmp/sysbox-ce.deb
   rm -f /tmp/sysbox-ce.deb
-  mkdir -p /etc/docker
-  cat <<'EOF' > /etc/docker/daemon.json
-{
-  "runtimes": {
-    "sysbox-runc": {
-      "path": "/usr/bin/sysbox-runc"
-    }
-  }
-}
-EOF
+fi
+
+echo "Registering Sysbox in Docker..."
+command -v jq >/dev/null 2>&1 || { echo "ERROR: jq is required to update Docker runtime configuration." >&2; exit 1; }
+mkdir -p /etc/docker
+if [ -f /etc/docker/daemon.json ]; then
+	jq '.runtimes = ((.runtimes // {}) + {"sysbox-runc":{"path":"/usr/bin/sysbox-runc"}})' /etc/docker/daemon.json > /etc/docker/daemon.json.tmp
+	mv /etc/docker/daemon.json.tmp /etc/docker/daemon.json
+else
+	printf '{"runtimes":{"sysbox-runc":{"path":"/usr/bin/sysbox-runc"}}}\n' > /etc/docker/daemon.json
 fi
 
 systemctl daemon-reload 2>/dev/null || true
 systemctl enable --now sysbox 2>/dev/null || service sysbox start 2>/dev/null || true
+systemctl restart docker 2>/dev/null || service docker restart 2>/dev/null || true
 systemctl enable --now docker 2>/dev/null || service docker start 2>/dev/null || true
 `
 
@@ -143,8 +144,8 @@ func EnsureNativeLinuxProvisioned(out io.Writer, errOut io.Writer, logf func(str
 	_ = exec.CommandContext(ctx2, "service", "docker", "start").Run()
 	cancel2()
 
-	// Fast check: verify if native dockerd, docker CLI, and sysbox-runc exist inside Linux
-	cmdCheck := exec.Command("sh", "-c", "[ -x /usr/bin/dockerd ] && [ -x /usr/bin/docker ] && [ -f /usr/bin/sysbox-runc ]")
+	// Fast check requires Sysbox to be registered in the Docker daemon, not just installed.
+	cmdCheck := exec.Command("sh", "-c", "[ -x /usr/bin/dockerd ] && [ -x /usr/bin/docker ] && [ -x /usr/bin/sysbox-runc ] && docker info --format '{{json .Runtimes}}' | grep -q sysbox-runc")
 	if cmdCheck.Run() == nil {
 		return true
 	}
@@ -180,7 +181,7 @@ if [ ! -x /usr/bin/dockerd ] || [ ! -x /usr/bin/docker ]; then
   $SUDO apt-mark hold docker-ce docker-ce-cli containerd.io || true
 fi
 
-if [ ! -f /usr/bin/sysbox-runc ]; then
+if [ ! -x /usr/bin/sysbox-runc ]; then
   echo "Installing Sysbox CE runtime..."
   SYSBOX_VERSION="0.7.0"
   SYSBOX_URLS=(
@@ -203,20 +204,23 @@ if [ ! -f /usr/bin/sysbox-runc ]; then
   $SUDO systemctl stop docker docker.socket 2>/dev/null || $SUDO service docker stop 2>/dev/null || true
   $SUDO apt-get install -y /tmp/sysbox-ce.deb
   rm -f /tmp/sysbox-ce.deb
-  $SUDO mkdir -p /etc/docker
-  cat <<'EOF' | $SUDO tee /etc/docker/daemon.json >/dev/null
-{
-  "runtimes": {
-    "sysbox-runc": {
-      "path": "/usr/bin/sysbox-runc"
-    }
-  }
-}
-EOF
+fi
+
+echo "Registering Sysbox in Docker..."
+command -v jq >/dev/null 2>&1 || { echo "ERROR: jq is required to update Docker runtime configuration." >&2; exit 1; }
+$SUDO mkdir -p /etc/docker
+if [ -f /etc/docker/daemon.json ]; then
+	jq '.runtimes = ((.runtimes // {}) + {"sysbox-runc":{"path":"/usr/bin/sysbox-runc"}})' /etc/docker/daemon.json > /tmp/daemon.json
+	$SUDO install -m 0644 /tmp/daemon.json /etc/docker/daemon.json
+	rm -f /tmp/daemon.json
+else
+	printf '{"runtimes":{"sysbox-runc":{"path":"/usr/bin/sysbox-runc"}}}\n' | $SUDO tee /etc/docker/daemon.json >/dev/null
 fi
 
 $SUDO systemctl daemon-reload 2>/dev/null || true
 $SUDO systemctl enable --now sysbox 2>/dev/null || $SUDO service sysbox start 2>/dev/null || true
+$SUDO systemctl enable sysbox 2>/dev/null || true
+$SUDO systemctl restart docker 2>/dev/null || $SUDO service docker restart 2>/dev/null || true
 $SUDO systemctl enable --now docker 2>/dev/null || $SUDO service docker start 2>/dev/null || true
 `
 

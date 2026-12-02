@@ -16,31 +16,34 @@ import (
 )
 
 type Service struct {
-	cfg           Config
-	cliRunner     func(...string) (string, string, error)
-	proxyClient   *http.Client
-	sessionsMu    sync.RWMutex
-	sessions      map[string]LabSession
-	keyLocksMu    sync.Mutex
-	keyLocks      map[string]*sync.Mutex
-	provisionLock sync.Mutex
-	imageMu       sync.Mutex
-	lastStatus    map[string]any
-	lastManifest  *manifest.ReleaseManifest
-	ctx           context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
+	cfg             Config
+	cliRunner       func(...string) (string, string, error)
+	proxyClient     *http.Client
+	sessionsMu      sync.RWMutex
+	sessions        map[string]LabSession
+	demoAttachMu    sync.Mutex
+	demoAttachments map[string]int
+	keyLocksMu      sync.Mutex
+	keyLocks        map[string]*sync.Mutex
+	provisionLock   sync.Mutex
+	imageMu         sync.Mutex
+	lastStatus      map[string]any
+	lastManifest    *manifest.ReleaseManifest
+	ctx             context.Context
+	cancel          context.CancelFunc
+	wg              sync.WaitGroup
 }
 
 func NewService(cfg Config) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	service := &Service{
-		cfg:       cfg,
-		cliRunner: func(args ...string) (string, string, error) { return dockerx.RunCmd(cfg.WSLDistro, args...) },
-		sessions:  map[string]LabSession{},
-		keyLocks:  map[string]*sync.Mutex{},
-		ctx:       ctx,
-		cancel:    cancel,
+		cfg:             cfg,
+		cliRunner:       func(args ...string) (string, string, error) { return dockerx.RunCmd(cfg.WSLDistro, args...) },
+		sessions:        map[string]LabSession{},
+		demoAttachments: map[string]int{},
+		keyLocks:        map[string]*sync.Mutex{},
+		ctx:             ctx,
+		cancel:          cancel,
 	}
 	service.recoverSessions()
 	service.startSweepers()
@@ -80,6 +83,46 @@ func (s *Service) deleteSession(id string) {
 	s.sessionsMu.Lock()
 	defer s.sessionsMu.Unlock()
 	delete(s.sessions, id)
+}
+
+func (s *Service) acquireDemoAttachment(containerName string) {
+	s.demoAttachMu.Lock()
+	defer s.demoAttachMu.Unlock()
+	if s.demoAttachments == nil {
+		s.demoAttachments = map[string]int{}
+	}
+	s.demoAttachments[containerName]++
+}
+
+func (s *Service) releaseDemoAttachment(containerName string) int {
+	s.demoAttachMu.Lock()
+	defer s.demoAttachMu.Unlock()
+	if s.demoAttachments == nil {
+		return 0
+	}
+	if s.demoAttachments[containerName] <= 1 {
+		delete(s.demoAttachments, containerName)
+		return 0
+	}
+	s.demoAttachments[containerName]--
+	return s.demoAttachments[containerName]
+}
+
+func (s *Service) evictOldestContainers(containers []containerInfo, keepMax int) {
+	if keepMax < 0 {
+		keepMax = 0
+	}
+	if len(containers) <= keepMax {
+		return
+	}
+	sorted := append([]containerInfo(nil), containers...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Created < sorted[j].Created })
+	for _, info := range sorted[:len(sorted)-keepMax] {
+		_ = s.removeContainer(info.Name)
+		if strings.HasPrefix(info.Name, s.cfg.LabPrefix+"-") {
+			s.deleteSession(strings.TrimPrefix(info.Name, s.cfg.LabPrefix+"-"))
+		}
+	}
 }
 
 func (s *Service) allSessions() []LabSession {

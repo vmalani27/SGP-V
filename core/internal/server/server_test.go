@@ -460,24 +460,12 @@ func TestUserEndpoints(t *testing.T) {
 	}
 }
 
-func TestWSProxyNotConfigured(t *testing.T) {
-	// Server with no OrchestratorURL → /ws/terminal returns 503.
+func TestNativeOrchestratorUnavailable(t *testing.T) {
 	srv := New(Options{
 		ContentStore: content.NewStore(t.TempDir()),
 		UserStore:    userstate.NewStore(t.TempDir()),
 	})
-	rec := doRequest(t, srv.Handler(), "GET", "/ws/terminal", nil, nil)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("want 503, got %d", rec.Code)
-	}
-}
-
-func TestOrchestratorProxyRoutes(t *testing.T) {
-	srv := New(Options{
-		ContentStore: content.NewStore(t.TempDir()),
-		UserStore:    userstate.NewStore(t.TempDir()),
-	})
-	for _, path := range []string{"/health", "/health/images", "/labs", "/labs/by_key", "/demos", "/demos/demo-1/reset", "/schemas/yaml", "/schemas/sample"} {
+	for _, path := range []string{"/health", "/health/images", "/labs", "/labs/by_key", "/demos", "/demos/demo-1/reset", "/schemas/yaml", "/schemas/sample", "/ws/terminal"} {
 		rec := doRequest(t, srv.Handler(), http.MethodGet, path, nil, nil)
 		if rec.Code != http.StatusServiceUnavailable {
 			t.Fatalf("%s: want 503, got %d", path, rec.Code)
@@ -485,49 +473,17 @@ func TestOrchestratorProxyRoutes(t *testing.T) {
 	}
 }
 
-func TestOrchestratorProxyForwardsRoutes(t *testing.T) {
-	type request struct {
-		method string
-		path   string
-		want   string
-	}
-	cases := []request{
-		{http.MethodGet, "/health/images", "/health/images"},
-		{http.MethodGet, "/labs/by_key?user_id=u&lab_id=l", "/labs/by_key?user_id=u&lab_id=l"},
-		{http.MethodPost, "/demos/demo-1/reset?user_id=u", "/demos/demo-1/reset?user_id=u"},
-		{http.MethodGet, "/schemas/yaml", "/schemas/yaml"},
-	}
-
-	seen := make([]string, 0, len(cases))
-	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		seen = append(seen, req.URL.RequestURI())
-		rec := httptest.NewRecorder()
-		rec.WriteHeader(http.StatusOK)
-		_, _ = rec.WriteString("ok")
-		res := rec.Result()
-		return res, nil
-	})}
-
+func TestNativeOrchestratorHandlesRoutes(t *testing.T) {
 	srv := New(Options{
-		ContentStore:           content.NewStore(t.TempDir()),
-		UserStore:              userstate.NewStore(t.TempDir()),
-		OrchestratorURL:        "http://orchestrator.invalid:8000",
-		OrchestratorHTTPClient: client,
+		ContentStore: content.NewStore(t.TempDir()),
+		UserStore:    userstate.NewStore(t.TempDir()),
+		NativeOrchestrator: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
 	})
-
-	for _, tc := range cases {
-		rec := doRequest(t, srv.Handler(), tc.method, tc.path, nil, nil)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%s: want 200, got %d body=%s", tc.path, rec.Code, rec.Body.String())
-		}
-	}
-	if len(seen) != len(cases) {
-		t.Fatalf("want %d upstream requests, got %d: %v", len(cases), len(seen), seen)
-	}
-	for i, tc := range cases {
-		if seen[i] != tc.want {
-			t.Fatalf("request %d: want upstream URI %q, got %q", i, tc.want, seen[i])
-		}
+	rec := doRequest(t, srv.Handler(), http.MethodGet, "/labs", nil, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("want native handler status 204, got %d", rec.Code)
 	}
 }
 

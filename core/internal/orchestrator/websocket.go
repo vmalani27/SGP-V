@@ -8,10 +8,12 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net"
 	"net/http"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +32,7 @@ type wsConn struct {
 	}
 	reader  *bufio.Reader
 	writeMu sync.Mutex
+	closed  bool
 }
 
 func upgradeWebSocket(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
@@ -124,6 +127,13 @@ func (c *wsConn) readFrame() (byte, []byte, error) {
 func (c *wsConn) writeFrame(opcode byte, payload []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
+	return c.writeFrameLocked(opcode, payload)
+}
+
+func (c *wsConn) writeFrameLocked(opcode byte, payload []byte) error {
+	if c.closed {
+		return fmt.Errorf("websocket closed")
+	}
 	_ = c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	var header []byte
 	switch {
@@ -155,7 +165,18 @@ func (c *wsConn) closeWithCode(code int, reason string) {
 	payload := make([]byte, 2+len(reason))
 	binary.BigEndian.PutUint16(payload, uint16(code))
 	copy(payload[2:], reason)
-	_ = c.writeFrame(8, payload)
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if c.closed {
+		return
+	}
+	_ = c.writeFrameLocked(8, payload)
+	c.closed = true
+}
+
+func isWebSocketTimeout(err error) bool {
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
 func (s *Service) handleTerminal(w http.ResponseWriter, r *http.Request) {
@@ -195,39 +216,35 @@ func (s *Service) handleTerminal(w http.ResponseWriter, r *http.Request) {
 		userID = ""
 	}
 
-	var info containerInfo
-	var tmuxSession string
-	if kind == "demo" {
-		info, err = s.inspectContainer(demoID)
-		if err != nil {
-			info, _ = s.resolveDemo(demoID, userID)
-		}
-		tmuxSession = "demo"
-	} else {
-		session, ok := s.getSession(sessionID)
-		if !ok {
-			ws.closeWithCode(4003, "lab session no longer exists")
-			return
-		}
-		info, err = s.inspectContainer(session.ContainerName)
-		tmuxSession = "lab"
-	}
-	if err != nil || !info.Running {
-		ws.closeWithCode(4009, "container not running")
+	info, tmuxSession, closeCode, closeReason := s.resolveTerminalTarget(kind, sessionID, demoID, userID)
+	if closeCode != 0 {
+		log.Printf("[ws/terminal] rejected attach (kind=%q, session_id=%q, demo_id=%q, code=%d): %s", kind, sessionID, demoID, closeCode, closeReason)
+		ws.closeWithCode(closeCode, closeReason)
 		return
 	}
 
 	pidBytes := make([]byte, 8)
 	_, _ = rand.Read(pidBytes)
 	pidfile := "/tmp/.labops_attach_" + hex.EncodeToString(pidBytes) + ".pid"
-	attachScript := fmt.Sprintf(
-		"echo $$ > %s; for p in /dev/pts/*; do if [ -L $p ]; then echo $$ > $p; fi; done; SOCK=/tmp/tmux-$(id -u student)/default; sudo -H -u student tmux -S $SOCK has-session -t %s 2>/dev/null || sudo -H -u student tmux -S $SOCK new-session -d -s %s bash -l; exec sudo -H -u student tmux -S $SOCK attach-session -t %s",
-		pidfile, tmuxSession, tmuxSession, tmuxSession,
-	)
-	cmd, stdin, stdout, err := s.startAttach(info.Name, attachScript)
+	attachScript := buildAttachScript(pidfile, tmuxSession)
+	cmd, stdin, stdout, resizePTY, closePTY, err := s.startAttach(info.Name, attachScript)
 	if err != nil {
+		log.Printf("[ws/terminal] startAttach failed (container=%q): %v", info.Name, err)
 		ws.closeWithCode(1011, "failed to start terminal")
 		return
+	}
+	var releaseAttachment func() int
+	if kind == "demo" {
+		s.acquireDemoAttachment(info.Name)
+		var releaseOnce sync.Once
+		remaining := 1
+		releaseAttachment = func() int {
+			releaseOnce.Do(func() {
+				remaining = s.releaseDemoAttachment(info.Name)
+			})
+			return remaining
+		}
+		defer releaseAttachment()
 	}
 	waitDone := make(chan struct{})
 	go func() {
@@ -237,29 +254,67 @@ func (s *Service) handleTerminal(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		s.killAttachClient(info.Name, pidfile)
 		_ = stdin.Close()
-		_ = cmd.Process.Kill()
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
 		select {
 		case <-waitDone:
 		case <-time.After(2 * time.Second):
 		}
-		_ = stdout.Close()
+		if closePTY != nil {
+			closePTY()
+		} else {
+			_ = stdout.Close()
+		}
 	}()
 
 	ended := make(chan struct{})
+	stopOutput := make(chan struct{})
+	var closeOnce sync.Once
+	closeWS := func(code int, reason string) {
+		closeOnce.Do(func() {
+			close(stopOutput)
+			ws.closeWithCode(code, reason)
+			_ = ws.conn.Close()
+		})
+	}
+
+	resizeCh := make(chan [2]int, 1)
 	go func() {
+		for {
+			select {
+			case <-stopOutput:
+				return
+			case dims := <-resizeCh:
+				s.resizeTmux(info.Name, tmuxSession, dims[0], dims[1])
+			}
+		}
+	}()
+
+	go func() {
+		defer close(ended)
 		buf := make([]byte, 8192)
 		for {
+			select {
+			case <-stopOutput:
+				return
+			default:
+			}
 			n, readErr := stdout.Read(buf)
 			if n > 0 {
 				chunk := append([]byte(nil), buf[:n]...)
+				select {
+				case <-stopOutput:
+					return
+				default:
+				}
 				if writeErr := ws.writeFrame(2, chunk); writeErr != nil {
-					close(ended)
+					closeWS(1011, "terminal session ended")
 					return
 				}
 			}
 			if readErr != nil {
-				ws.closeWithCode(1011, "terminal session ended")
-				close(ended)
+				closeWS(1011, "terminal session ended")
 				return
 			}
 		}
@@ -269,16 +324,29 @@ func (s *Service) handleTerminal(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ended:
 			return
+		case <-stopOutput:
+			return
 		default:
 		}
 		_ = ws.conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 		opcode, payload, err := ws.readFrame()
 		if err != nil {
+			if isWebSocketTimeout(err) {
+				closeWS(1011, "terminal session idle timeout")
+				if kind == "demo" && releaseAttachment() == 0 {
+					log.Printf("[ws/terminal] destroying idle demo container %s", info.Name)
+					if removeErr := s.removeContainer(info.Name); removeErr != nil {
+						log.Printf("[ws/terminal] failed to destroy idle demo container %s: %v", info.Name, removeErr)
+					}
+				}
+				return
+			}
+			closeWS(1011, "terminal session ended")
 			return
 		}
 		switch opcode {
 		case 8:
-			ws.closeWithCode(1000, "")
+			closeWS(1000, "")
 			return
 		case 9:
 			_ = ws.writeFrame(10, payload)
@@ -293,7 +361,21 @@ func (s *Service) handleTerminal(w http.ResponseWriter, r *http.Request) {
 				_ = ws.writeFrame(1, []byte(`{"type":"pong"}`))
 				continue
 			case "resize":
-				s.resizeTmux(info.Name, tmuxSession, control.Cols, control.Rows)
+				if resizePTY != nil {
+					resizePTY(control.Cols, control.Rows)
+				}
+				select {
+				case resizeCh <- [2]int{control.Cols, control.Rows}:
+				default:
+					select {
+					case <-resizeCh:
+					default:
+					}
+					select {
+					case resizeCh <- [2]int{control.Cols, control.Rows}:
+					default:
+					}
+				}
 				continue
 			case "auth":
 				continue
@@ -324,68 +406,77 @@ func parseTerminalControl(payload []byte) *terminalControl {
 	return &control
 }
 
+func (s *Service) resolveTerminalTarget(kind, sessionID, demoID, userID string) (containerInfo, string, int, string) {
+	if kind == "demo" {
+		if demoID == "" {
+			return containerInfo{}, "", 4003, "demo session no longer exists"
+		}
+		info, ok := s.resolveDemo(demoID, userID)
+		if !ok || !info.Running {
+			return containerInfo{}, "", 4009, "container not running"
+		}
+		return info, "demo", 0, ""
+	}
+	session, ok := s.getSession(sessionID)
+	if !ok {
+		return containerInfo{}, "", 4003, "lab session no longer exists"
+	}
+	info, err := s.inspectContainer(session.ContainerName)
+	if err != nil || !info.Running {
+		return containerInfo{}, "", 4009, "container not running"
+	}
+	return info, "lab", 0, ""
+}
+
 func parseTerminalClaims(payload []byte) (map[string]any, error) {
 	var raw string
 	if err := json.Unmarshal(payload, &raw); err == nil {
 		payload = []byte(raw)
 	}
-	var envelope struct {
-		Token json.RawMessage `json:"token"`
-	}
-	if err := json.Unmarshal(payload, &envelope); err != nil {
+	var top map[string]any
+	if err := json.Unmarshal(payload, &top); err != nil {
 		return nil, err
 	}
-	if len(envelope.Token) == 0 {
+	rawToken, hasToken := top["token"]
+	if !hasToken || rawToken == nil {
 		return nil, fmt.Errorf("missing token")
 	}
-	var tokenString string
-	if err := json.Unmarshal(envelope.Token, &tokenString); err == nil {
+	if tokenString, ok := rawToken.(string); ok {
 		claims := map[string]any{}
-		if err := json.Unmarshal([]byte(tokenString), &claims); err != nil {
-			claims["token"] = tokenString
+		if err := json.Unmarshal([]byte(tokenString), &claims); err == nil {
+			return claims, nil
 		}
+		return top, nil
+	}
+	if claims, ok := rawToken.(map[string]any); ok {
 		return claims, nil
 	}
-	var claims map[string]any
-	if err := json.Unmarshal(envelope.Token, &claims); err == nil {
-		return claims, nil
-	}
-	var tokenValue any
-	if err := json.Unmarshal(envelope.Token, &tokenValue); err == nil {
-		return map[string]any{"token": tokenValue}, nil
-	}
-	return nil, fmt.Errorf("invalid token")
+	return map[string]any{"token": rawToken}, nil
 }
 
-func (s *Service) startAttach(container, script string) (*exec.Cmd, io.WriteCloser, io.ReadCloser, error) {
-	args := []string{"exec", "-it", container, "bash", "-c", script}
-	var cmd *exec.Cmd
-	if s.cfg.WSLDistro != "" && s.cfg.WSLDistro != "native" {
-		fullArgs := append([]string{"-d", s.cfg.WSLDistro, "docker"}, args...)
-		cmd = exec.Command("wsl.exe", fullArgs...)
-	} else {
-		cmd = exec.Command("docker", args...)
-	}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return nil, nil, nil, err
-	}
-	cmd.Stderr = io.Discard
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		_ = stdout.Close()
-		return nil, nil, nil, err
-	}
-	return cmd, stdin, stdout, nil
+func buildAttachScript(pidfile, session string) string {
+	inner := fmt.Sprintf(
+		"echo $$ > %s; "+
+			"for i in $(seq 1 15); do "+
+			"tmux has-session -t %s 2>/dev/null && break; "+
+			"tmux new-session -d -s %s \"bash -l\" 2>/dev/null && break; "+
+			"sleep 0.2; "+
+			"done; "+
+			"tmux set-option -g mouse on 2>/dev/null; "+
+			"tmux set-option -g history-limit 5000 2>/dev/null; "+
+			"tmux set-option -s set-clipboard on 2>/dev/null; "+
+			"exec tmux attach-session -t %s 2>/dev/null || exec tmux new-session -A -s %s \"bash -l\"",
+		pidfile, session, session, session, session,
+	)
+	escaped := strings.ReplaceAll(inner, "'", `'\''`)
+	return fmt.Sprintf("sudo -H -u student bash -c '%s'", escaped)
 }
 
 func (s *Service) killAttachClient(container, pidfile string) {
-	script := fmt.Sprintf("if [ -f %s ]; then kill -9 $(cat %s) 2>/dev/null || true; rm -f %s; fi", pidfile, pidfile, pidfile)
+	script := fmt.Sprintf(
+		"pid=$(cat %s 2>/dev/null); if [ -n \"$pid\" ]; then c=$(tr '\\0' ' ' < \"/proc/$pid/cmdline\" 2>/dev/null); case \"$c\" in *'tmux attach-session'*) kill -9 \"$pid\" 2>/dev/null;; esac; fi; rm -f %s",
+		pidfile, pidfile,
+	)
 	_, _, _ = s.cliRunner("exec", container, "bash", "-c", script)
 }
 
@@ -393,6 +484,6 @@ func (s *Service) resizeTmux(container, session string, cols, rows int) {
 	if cols < 1 || cols > 500 || rows < 1 || rows > 500 {
 		return
 	}
-	script := fmt.Sprintf("tmux resize-window -t %s -x %s -y %s 2>/dev/null || true", session, strconv.Itoa(cols), strconv.Itoa(rows))
+	script := fmt.Sprintf("sudo -H -u student tmux resize-window -t %s -x %s -y %s 2>/dev/null || true", session, strconv.Itoa(cols), strconv.Itoa(rows))
 	_, _, _ = s.cliRunner("exec", container, "bash", "-c", script)
 }

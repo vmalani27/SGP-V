@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"labops/internal/config"
-	"labops/internal/dockerx"
 )
 
 const (
@@ -27,7 +26,6 @@ type Config struct {
 	DemoPrefix         string
 	Network            string
 	WSLDistro          string
-	RuntimePrivileged  bool
 	MaxConcurrentLabs  int
 	LabTimeout         time.Duration
 	DemoTimeout        time.Duration
@@ -41,9 +39,7 @@ func ConfigFrom(cfg config.Config, wslDistro string) Config {
 	}
 	secret := envOr("ORCHESTRATOR_SECRET", "local-dev-super-secret")
 	allowed := map[string]bool{
-		secret:                   true,
-		"local-dev-super-secret": true,
-		"vansh-is-smart":         true,
+		secret: true,
 	}
 	for _, value := range strings.Split(os.Getenv("ALLOWED_ORCHESTRATOR_SECRETS"), ",") {
 		if value = strings.TrimSpace(value); value != "" {
@@ -60,7 +56,6 @@ func ConfigFrom(cfg config.Config, wslDistro string) Config {
 		DemoPrefix:         envOr("DEMO_PREFIX", "labops-demo"),
 		Network:            envOr("LABOPS_NETWORK", "labops-net"),
 		WSLDistro:          wslDistro,
-		RuntimePrivileged:  !dockerx.IsSysboxAvailable(wslDistro),
 		MaxConcurrentLabs:  envInt("MAX_CONCURRENT_LABS", 5),
 		LabTimeout:         time.Duration(envInt("LAB_TIMEOUT_MINUTES", 40)) * time.Minute,
 		DemoTimeout:        time.Duration(envInt("DEMO_TIMEOUT_MINUTES", 30)) * time.Minute,

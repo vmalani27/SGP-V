@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -288,16 +287,11 @@ func (s *Service) networkExists(name string) bool {
 }
 
 func (s *Service) runContainer(image, name string, labels map[string]string) (containerInfo, error) {
-	args := []string{"run", "-d", "--name", name, "--hostname", name}
+	args := []string{"run", "-d", "--runtime", "sysbox-runc", "--name", name, "--hostname", name}
 	for _, key := range []string{labelUserID, labelCourseID, labelLabID, labelDemoID} {
 		if value, ok := labels[key]; ok && value != "" {
 			args = append(args, "--label", key+"="+value)
 		}
-	}
-	if s.runtimePrivileged() {
-		args = append(args, "--privileged")
-	} else {
-		args = append(args, "--runtime", "sysbox-runc")
 	}
 	if s.networkExists(s.cfg.Network) {
 		args = append(args, "--network", s.cfg.Network)
@@ -308,18 +302,6 @@ func (s *Service) runContainer(image, name string, labels map[string]string) (co
 		return containerInfo{}, fmt.Errorf("failed to start container: %s", strings.TrimSpace(result.stdout+result.stderr))
 	}
 	return s.inspectContainer(name)
-}
-
-func (s *Service) runtimePrivileged() bool {
-	mode := strings.ToLower(strings.TrimSpace(os.Getenv("CONTAINER_RUNTIME_MODE")))
-	switch mode {
-	case "standard", "privileged", "dev":
-		return true
-	case "sysbox":
-		return false
-	default:
-		return s.cfg.RuntimePrivileged
-	}
 }
 
 func (s *Service) stopContainer(name string) error {
@@ -474,12 +456,34 @@ func (s *Service) innerPublishedPorts(name string) []int {
 	return ports
 }
 
+func (s *Service) openCandidatePorts(name string, ports []int) []int {
+	if len(ports) == 0 {
+		return nil
+	}
+	parts := make([]string, 0, len(ports))
+	for _, port := range ports {
+		if port >= 1 && port <= 65535 {
+			parts = append(parts, strconv.Itoa(port))
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	script := "for p in " + strings.Join(parts, " ") + "; do (timeout 1 bash -c \"</dev/tcp/127.0.0.1/$p\") 2>/dev/null && echo $p; done; true"
+	_, output, _ := s.execScript(name, "root", script)
+	var open []int
+	for _, field := range strings.Fields(output) {
+		if value, err := strconv.Atoi(field); err == nil && value >= 1 && value <= 65535 {
+			open = append(open, value)
+		}
+	}
+	return open
+}
+
 func (s *Service) listeningPorts(name string) []int {
+	published := s.innerPublishedPorts(name)
 	candidate := map[int]bool{}
 	for _, port := range []int{80, 443, 3000, 3001, 4000, 5000, 5173, 8000, 8080, 8081, 8888, 9000, 9090, 9091} {
-		candidate[port] = true
-	}
-	for _, port := range s.innerPublishedPorts(name) {
 		candidate[port] = true
 	}
 	code, output, err := s.exec(name, "root", "cat", "/proc/net/tcp", "/proc/net/tcp6")
@@ -501,22 +505,26 @@ func (s *Service) listeningPorts(name string) []int {
 			}
 		}
 	}
-	open := s.innerPublishedPorts(name)
+	open := append([]int(nil), published...)
 	seen := map[int]bool{}
 	for _, port := range open {
 		seen[port] = true
 	}
+	var toProbe []int
 	for port := range candidate {
-		if !seen[port] && s.portOpen(name, port) {
-			open = append(open, port)
+		if !seen[port] {
+			toProbe = append(toProbe, port)
 		}
+	}
+	if len(toProbe) > 0 {
+		open = append(open, s.openCandidatePorts(name, uniqueSorted(toProbe))...)
 	}
 	return uniqueSorted(open)
 }
 
 func uniqueSorted(values []int) []int {
 	seen := map[int]bool{}
-	var result []int
+	result := []int{}
 	for _, value := range values {
 		if !seen[value] {
 			seen[value] = true

@@ -1,15 +1,16 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { Terminal as TerminalIcon, Bell, RefreshCw, Package, Copy, Check } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useLivePathname } from '@/lib/route-params';
 import { useContentUpdate } from '@/lib/content-update-context';
 import { useAppUpdate } from '@/lib/app-update-context';
 
 export default function Navbar() {
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = useLivePathname();
   const { hasUpdate, refresh } = useContentUpdate();
   const {
     status: appStatus,
@@ -124,10 +125,17 @@ export default function Navbar() {
     };
   }, []);
 
+  const activeSessionId =
+    typeof activeLab?.session_id === 'string'
+      ? activeLab.session_id
+      : typeof activeLab?.id === 'string'
+        ? activeLab.id
+        : '';
+
   const handleDiscard = async () => {
     if (!activeLab) return;
     try {
-      await api.labs.destroy('unknown', activeLab.lab_id, activeLab.session_id);
+      await api.labs.destroy('unknown', activeLab.lab_id, activeSessionId);
       setActiveLab(null);
       setIsHoveringLab(false);
     } catch (e) {
@@ -189,7 +197,7 @@ export default function Navbar() {
                 <div className="mb-2 border-b border-white/[0.06] pb-2">
                   <p className="text-[10px] font-mono tracking-wider text-slate-500 uppercase">Active Sandbox</p>
                   <h4 className="mt-0.5 font-semibold text-xs text-white truncate">{activeLab.lab_id}</h4>
-                  <p className="mt-0.5 text-[10px] text-slate-500 font-mono">ID: {activeLab.session_id.substring(0, 8)}</p>
+                  <p className="mt-0.5 text-[10px] text-slate-500 font-mono">ID: {activeSessionId ? activeSessionId.substring(0, 8) : 'n/a'}</p>
                 </div>
                 <button onClick={handleDiscard} className="w-full rounded bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-400 transition hover:bg-red-500/20 border border-red-500/20 cursor-pointer">
                   Discard Session
