@@ -11,6 +11,8 @@ on:
       - 'preview-*'
     paths-ignore:
       - 'docs/**'
+      - 'mkdocs.yml'
+      - '.github/workflows/docs.yml'
       - '*.md'
       - '.gitignore'
   workflow_dispatch:
