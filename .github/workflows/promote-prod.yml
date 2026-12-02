@@ -20,21 +20,20 @@ concurrency:
   group: promote-prod-release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
-  AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-  S3_BUCKET_BETA: ${{ vars.S3_BUCKET_BETA || secrets.S3_BUCKET_BETA }}
-  S3_BUCKET: ${{ secrets.S3_BUCKET }}
-  CDN_URL_BETA: ${{ vars.CDN_URL_BETA }}
-  CDN_URL: ${{ vars.CDN_URL }}
-  CLOUDFRONT_DIST_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}
-  ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
-
 jobs:
   promote:
     name: Promote Verified Beta Release to Production (Zero Rebuild)
     runs-on: ubuntu-latest
     environment: prod
+    env:
+      ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+      AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      S3_BUCKET_BETA: ${{ vars.S3_BUCKET_BETA || secrets.S3_BUCKET_BETA }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      CDN_URL_BETA: ${{ vars.CDN_URL_BETA }}
+      CDN_URL: ${{ vars.CDN_URL }}
+      CLOUDFRONT_DIST_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}
+      ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -47,8 +46,8 @@ jobs:
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ env.AWS_ROLE_TO_ASSUME }}
-          aws-region: ${{ env.ECR_AUTH_REGION }}
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.ECR_AUTH_REGION }}
 
       - name: Execute Promotion Script
         id: promotion
