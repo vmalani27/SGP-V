@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense } from 'react';
-import { useParams } from 'next/navigation';
+import { useCourseRouteParams } from '@/lib/route-params';
 import CourseSidebar from '@/components/CourseSidebar';
 
 /**
@@ -12,8 +12,7 @@ export default function CourseWorkspaceLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const params = useParams<{ courseId?: string }>();
-  const courseId = typeof params?.courseId === 'string' ? params.courseId : '';
+  const { courseId } = useCourseRouteParams();
 
   return (
     <div className="flex h-[calc(100vh-theme(spacing.12))] w-full overflow-hidden bg-[#090a0f]">

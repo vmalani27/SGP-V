@@ -1,49 +1,33 @@
-# Deployment Guide
+# Deployment & Distribution Guide
 
-The current setup utilizes `docker compose` and a Vagrant VM to ensure a frictionless local development experience. However, when moving LabOps to a production environment, the deployment strategy changes to ensure scalability, security, and performance.
+This guide covers local machine runtime requirements, CDN artifact distribution, and security considerations for LabOps.
 
-This guide outlines the path from local development to production deployment.
+## 1. LabOps Core Runtime Requirements
 
-## 1. The Orchestrator (Sysbox Host)
+LabOps runs as a native Go daemon (`labops`) with the Next.js UI embedded. Lab and demo containers require Docker Engine with `sysbox-runc` registered. On Windows, the CLI selects a WSL2 Linux distribution with `systemd` and uses its Docker Engine; on Linux, it uses the local Docker Engine.
 
-In local development, the orchestrator runs inside a Vagrant Ubuntu 22.04 VM. In production, you do **not** use Vagrant.
+### Setup
 
-### Production Strategy: Bare-Metal or Nested-Virtualization Cloud Instances
-Because Sysbox relies on specific Linux kernel features and user namespaces to provide true isolation, you must deploy the Orchestrator API on a Linux host that supports these requirements.
+1. On Windows, install a WSL2 Linux distro with `systemd` enabled. On Linux, use a supported distribution.
+2. Run `labops setup` to install and configure Docker Engine and Sysbox in the selected WSL2 distro or on the Linux host.
+3. Run `labops doctor` and confirm both the Docker Engine and Sysbox checks pass.
+4. Run `labops start`. Startup stops with an error if Sysbox is unavailable.
 
-- **Option A: Bare-Metal Servers:** Dedicated Linux servers (e.g., Ubuntu 22.04) running the Sysbox runtime directly. This provides the best performance for I/O heavy Docker-in-Docker workloads.
-- **Option B: Cloud Instances (Nested Virtualization):** Instances like AWS EC2 `.metal` or GCP instances with nested virtualization enabled. Standard VMs often strip the virtualization extensions needed by some Sysbox workloads, though basic unprivileged containers work on standard Ubuntu AMIs.
+## 2. Local Application
 
-**Deployment Steps:**
-1. Provision an Ubuntu 22.04 host.
-2. Install Docker Engine and the Sysbox runtime (see Sysbox documentation).
-3. Run the FastAPI `orchestrator` service as a standard systemd service or inside a standard Docker container that has access to the host's Docker socket (to spin up the Sysbox sibling containers).
-4. Secure the API: Student browsers talk to the orchestrator **directly** (REST lifecycle + `ws/wss://…/ws/terminal`), so it cannot be hidden behind the backend. Give it its own internal hostname, serve it only over HTTPS, and firewall off everything except the front route. The browser ships `NEXT_PUBLIC_ORCHESTRATOR_URL` and `NEXT_PUBLIC_ORCHESTRATOR_SECRET`, so the current static shared secret is a dev-only credential — for production, move terminal/session auth to short-lived, per-session tokens issued by the backend.
+The Go daemon serves the embedded static UI, local content and progress APIs, lab orchestration, and terminal WebSockets. The local Gitea container (`labops-git-server`) provides a Git remote for exercises.
 
-## 2. The Backend, Frontend, and Worker
+- The daemon listens locally on port `3000` by default (configurable via `LABOPS_API_PORT`).
+- Gitea listens on host port `3001` (proxied at `/git/*`); its database and repositories persist under `~/.labops/git-data`.
+- Course content is synced from the configured CloudFront CDN and cached under `~/.labops/content`.
 
-These are standard stateless microservices and can be deployed to any modern container orchestration platform.
+## 3. Artifact Distribution (AWS S3, CloudFront & ECR Public)
 
-### Production Strategy: Managed Container Services
-- **AWS ECS (Fargate) / GCP Cloud Run / Kubernetes:** Deploy the `backend`, `frontend`, and `worker` Docker images.
-- **Scaling:** The `backend` is strictly stateless (relying solely on Firestore) and can be scaled horizontally; it carries no WebSockets and never talks to the orchestrator. The **orchestrator** is the component that opens long-lived `ws/wss` connections to browsers (plus per-lab terminal) — size it for your concurrent-lab peak and give it its own route + session timeouts.
-
-## 3. Infrastructure & Dependencies
-
-### Firebase
-- Transition from local emulators (if used) to a real Firebase production project.
-- Secure Firestore with robust Security Rules, ensuring students can only write to their specific enrollment documents (`taskResults`).
-
-### S3 & CloudFront
-- Replace local `floci`/`localstack` with a real AWS S3 Bucket.
-- **CDN:** Place Amazon CloudFront (or similar CDN) in front of the S3 bucket. The `next-app` frontend downloads content artifacts (`.tar.gz`) directly to the browser. A CDN is critical to ensure fast course bootstrapping for students globally and to reduce egress costs.
+- **S3 & CloudFront:** Curriculum bundles (`latest.json`, `published/{version}/content.tar.gz`, `manifest.json`), release manifests (`releases/{channel}.json`), and compiled `labops` binaries are stored in S3 and distributed via Amazon CloudFront.
+- **Amazon ECR Public:** Base lab images (`labops-ubuntu`, `labops-centos`, `labops-docker`, `labops-docker-fundamentals`, `labops-docker-build`, `labops-git-fundamentals`) and `labops-git-server` are published to ECR Public and pulled by digest when a digest is present in the release manifest.
 
 ## 4. Security Considerations
 
-1. **Orchestrator Network:** The Sysbox containers (`labops-lab-*`) spawned by the orchestrator should be placed on an isolated Docker bridge network without routing access to your internal cloud VPC metadata endpoints (e.g., AWS IMDS `169.254.169.254`), preventing student containers from stealing cloud IAM roles.
-2. **Orchestrator secret / terminal tokens:** dev uses a static shared
-   `ORCHESTRATOR_SECRET` that the browser holds (`NEXT_PUBLIC_ORCHESTRATOR_SECRET`)
-   — acceptable locally, but in production replace the static secret with
-   short-lived per-session tokens issued on lab start, delivered via a secret
-   manager (not baked into the client build).
-3. **Resource Limits:** In production, you must enforce CPU, Memory, and PIDs limits on the Sysbox containers via the orchestrator to prevent a single student from Fork-Bombing and exhausting the host server's resources.
+1. **Isolated Lab Network:** Sysbox containers (`labops-lab-*`, `labops-demo-*`) attach to the `labops-net` bridge network. In hosted or shared-VM deployments, block routing from container bridge networks to cloud metadata endpoints (such as AWS IMDS `169.254.169.254`).
+2. **Orchestrator Secret & Terminal Tokens:** Local runs default `ORCHESTRATOR_SECRET` to `local-dev-super-secret` (matching `NEXT_PUBLIC_ORCHESTRATOR_SECRET`). Any shared or remote deployment must set a strong `ORCHESTRATOR_SECRET` or issue short-lived per-session tokens.
+3. **Resource Limits:** In multi-user or hosted environments, enforce CPU, memory, and PID limits on Sysbox containers to prevent noisy-neighbor exhaustion.

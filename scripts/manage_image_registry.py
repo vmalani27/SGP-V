@@ -46,7 +46,7 @@ def check_base_changed(name: str, digest: str) -> bool:
     res = table.get_item(Key={"image_name": name})
     if "Item" not in res:
         return True
-    current = res["Item"].get("image_digest", "")
+    current = res["Item"].get("source_digest") or res["Item"].get("image_digest", "")
     if not digest.startswith("sha256:"):
         digest = f"sha256:{digest}"
     return current != digest
@@ -61,7 +61,7 @@ def check_missing(slug: str | None) -> dict:
     table_apps = ddb.Table(get_required_env("DYNAMODB_TABLE_APPS"))
     table_labs = ddb.Table(get_required_env("DYNAMODB_TABLE_LABS"))
 
-    expected_apps = ["frontend", "orchestrator", "proxy"]
+    expected_apps = []
     expected_labs = [
         "labops-ubuntu",
         "labops-centos",
@@ -108,6 +108,7 @@ def record_image(
     commit_sha: str,
     slug: str | None = None,
     alias: str | None = None,
+    source_digest: str | None = None,
 ):
     """Record an image build result into DynamoDB."""
     ddb = get_dynamodb_resource()
@@ -130,6 +131,10 @@ def record_image(
         "git_commit_sha": commit_sha,
         "updated_at": now_iso,
     }
+    if source_digest:
+        if not source_digest.startswith("sha256:"):
+            source_digest = f"sha256:{source_digest}"
+        item["source_digest"] = source_digest
     if alias:
         item["alias"] = alias
 
@@ -145,7 +150,7 @@ def record_image(
     print(f"Recorded {category} image '{name}' into {table.name}: {digest}")
 
 
-def export_manifest(slug: str | None, output_file: str):
+def export_manifest(slug: str | None, output_file: str, git_server_digest: str | None = None):
     """Query DynamoDB and compile the images.json manifest."""
     ddb = get_dynamodb_resource()
     table_apps = ddb.Table(get_required_env("DYNAMODB_TABLE_APPS"))
@@ -158,9 +163,12 @@ def export_manifest(slug: str | None, output_file: str):
     res_git = table_base.get_item(Key={"image_name": "labops-git-server"})
     if "Item" in res_git:
         item = res_git["Item"]
+        digest = item.get("image_digest", "")
+        if git_server_digest:
+            digest = git_server_digest if git_server_digest.startswith("sha256:") else f"sha256:{git_server_digest}"
         images_manifest["git-server"] = {
-            "remote": item.get("image_tag", item.get("remote", "")),
-            "digest": item.get("image_digest", ""),
+            "remote": item.get("remote") or item.get("image_tag", ""),
+            "digest": digest,
         }
 
     # 2. Apps
@@ -175,7 +183,7 @@ def export_manifest(slug: str | None, output_file: str):
 
     for item in app_items:
         key = item["image_name"]
-        if key == "content-sync":
+        if key in ("content-sync", "orchestrator", "frontend", "proxy"):
             continue
         images_manifest[key] = {
             "remote": item["remote"],
@@ -232,11 +240,13 @@ def main():
     p_rec.add_argument("--commit", required=True, help="Git commit SHA")
     p_rec.add_argument("--slug", default=None, help="Branch slug for composite tables")
     p_rec.add_argument("--alias", default=None, help="Optional image alias (e.g., labops-ubuntu:latest)")
+    p_rec.add_argument("--source-digest", default=None, help="Upstream source digest (for mirrored base images)")
 
     # Subcommand: export-manifest
     p_exp = subparsers.add_parser("export-manifest", help="Export images.json from DynamoDB")
     p_exp.add_argument("--slug", default=None, help="Branch slug for composite tables")
     p_exp.add_argument("--output", default="images.json", help="Output path for images.json")
+    p_exp.add_argument("--git-server-digest", default=None, help="Override git-server ECR digest")
 
     args = parser.parse_args()
 
@@ -256,9 +266,10 @@ def main():
                 commit_sha=args.commit,
                 slug=args.slug,
                 alias=args.alias,
+                source_digest=args.source_digest,
             )
         elif args.action == "export-manifest":
-            export_manifest(args.slug, args.output)
+            export_manifest(args.slug, args.output, args.git_server_digest)
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)

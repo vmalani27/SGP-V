@@ -1,61 +1,19 @@
-# Base Images
+# Build and Runtime Images
 
-This document records the base images currently declared by the project Dockerfiles.
-Image references use tags rather than immutable digests, so rebuilding later may
-resolve to newer image content under the same tag.
+The native Go daemon (`labops`) owns the local control plane and embeds the static Next.js UI. Docker runs the local Git companion server and isolated student lab/demo containers. Lab image definitions live in `lab-images/`, and the Go orchestrator pulls and launches those images with `sysbox-runc`.
 
-## Platform Services
+## Build Inputs
 
-| Service | Dockerfile | Base image and tag |
-|---|---|---|
-| Orchestrator | [`orchestrator/Dockerfile`](../../orchestrator/Dockerfile) | `python:3.12-alpine` |
-| Next.js frontend | [`next-app/Dockerfile`](../../next-app/Dockerfile) | `node:20-alpine` |
-| Content sync sidecar | [`sidecars/content-sync/Dockerfile`](../../sidecars/content-sync/Dockerfile) | `golang:1.23-alpine` and `alpine:3.20` |
+| Artifact | Build input | Result |
+| --- | --- | --- |
+| `labops` daemon binary | Go toolchain (1.22+) on the build machine; `core/build.sh` or `core/build.bat` runs `go build` with `CGO_ENABLED=0`. | Standalone native binary (`labops` / `labops.exe`) with the static UI embedded. |
+| Static Next.js UI | Node.js and npm on the build machine; `core/build.sh` / `core/build.bat` runs `npm ci` and `npm run build` in `next-app/`. | `next-app/out/`, copied into `core/internal/ui/dist/` and embedded via `//go:embed all:dist`. |
+| Student lab images | Docker Buildx and Dockerfiles in `lab-images/`; CI workflows build and publish them to Amazon ECR Public. | Runtime images listed below, managed by the Go lifecycle and orchestrator. |
 
-## Lab Images
+## Runtime Images
 
-The lab image Dockerfiles are under [`orchestrator/lab-images`](../../orchestrator/lab-images).
-The provisioning script builds these images locally only when the corresponding
-published image cannot be pulled.
-
-| Image Dockerfile | Base image and tag | Notes |
-|---|---|---|
-| `Dockerfile.ubuntu` | `ubuntu:22.04` | Base Ubuntu lab image. |
-| `Dockerfile.centos` | `quay.io/centos/centos:stream9` | Base CentOS Stream 9 lab image (`linux-fundamentals`). |
-| `Dockerfile.docker` | `labops-ubuntu:latest` | Default `BASE_IMAGE`; adds Docker Engine. |
-| `Dockerfile.docker-fundamentals` | `labops-ubuntu:latest` | Default `BASE_IMAGE`; adds Docker Engine and module fixtures. |
-| `Dockerfile.docker-build` | `labops-docker:latest` | Default `BASE_IMAGE`; adds build-course fixtures and Node.js. |
-
-`Dockerfile.docker`, `Dockerfile.docker-fundamentals`, and
-`Dockerfile.docker-build` declare `ARG BASE_IMAGE`, so callers can override the
-base during a local build:
-
-```bash
-docker build --build-arg BASE_IMAGE=<image>:<tag> ...
-```
-
-The default local build chain is:
-
-```text
-ubuntu:22.04
-  -> labops-ubuntu:latest
-  -> labops-docker:latest
-  -> labops-docker-build:latest
-```
-
-`labops-docker-fundamentals:latest` branches directly from
-`labops-ubuntu:latest`.
-
-## Fixture Images
-
-The Dockerfiles used by lab fixtures also use `node:20-alpine`:
-
-- `orchestrator/lab-images/fixtures/express-app/Dockerfile`
-- `orchestrator/lab-images/fixtures/order-service/Dockerfile`
-- `orchestrator/lab-images/fixtures/order-service/Dockerfile.single`
-
-## Updating This Document
-
-When a `FROM` declaration changes, update this document in the same change.
-Check both the Dockerfile and any build script that supplies `BASE_IMAGE` or
-selects a published image before changing the documented value.
+| Role | Image | Notes |
+| --- | --- | --- |
+| Local Git server | `public.ecr.aws/i9t1l0m7/labops-git-server:latest` | Started by `labops start` on host port `3001` (container port `3000`) and proxied at `/git/*`. Its database and repositories persist under `~/.labops/git-data`. |
+| Linux lab base environments | `labops-ubuntu`, `labops-centos` | Ubuntu 22.04 and CentOS Stream 9 base student environments with `systemd` (PID 1) and `sudo`. |
+| Specialized lab environments | `labops-docker`, `labops-docker-fundamentals`, `labops-docker-build`, `labops-git-fundamentals` | Preconfigured student environments for Docker-in-Docker (`systemd` + nested `dockerd`) and Git exercises. |

@@ -142,6 +142,8 @@ def main() -> int:
         print("\n[promote] ── Step 3: Generating Production Release Manifests ──")
         prod_images = {}
         for svc_name, svc_meta in images.items():
+            if svc_name in ("content-sync", "orchestrator", "frontend", "proxy"):
+                continue
             digest = svc_meta.get("digest", "")
             alias = svc_meta.get("alias", "")
             repo_name = f"labops-{svc_name}" if not svc_name.startswith("labops-") else svc_name

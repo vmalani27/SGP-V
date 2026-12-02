@@ -7,7 +7,8 @@ on:
       - master
       - main
     paths:
-      - 'cli/**'
+      - 'core/**'
+      - 'next-app/**'
       - '.github/workflows/build-cli.yml'
   workflow_dispatch:
     inputs:
@@ -33,9 +34,38 @@ env:
   CDN_URL: ${{ vars.CDN_URL }}
 
 jobs:
+  # ── 0. BUILD STATIC FRONTEND BUNDLE ─────────────────────────────
+  build-ui:
+    name: Build Static UI (next-app/out)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: next-app/package-lock.json
+
+      - name: Build Next.js Static Export
+        working-directory: ./next-app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Upload Static UI Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: ./next-app/out/
+          retention-days: 1
+
   # ── 1. CROSS-COMPILE BINARIES ───────────────────────────────────
   compile:
     name: Compile (${{ matrix.os }}/${{ matrix.arch }})
+    needs: build-ui
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -52,14 +82,27 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Download Embedded Static UI
+        uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ./core/internal/ui/dist
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: '1.22'
           check-latest: true
 
+      - name: Test & Vet (Linux runner)
+        if: matrix.os == 'linux'
+        working-directory: ./core
+        run: |
+          go test -count=1 ./...
+          go vet ./...
+
       - name: Compile Binary
-        working-directory: ./cli
+        working-directory: ./core
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             CHANNEL="${{ github.event.inputs.channel }}"
@@ -78,7 +121,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.binary }}
-          path: ./cli/${{ matrix.binary }}
+          path: ./core/${{ matrix.binary }}
           retention-days: 14
 
   # ── 2. BUNDLE & CHECKSUM ────────────────────────────────────────

@@ -847,7 +847,7 @@ export default function LabClient({
                   {/* Right: Preview button + Compact Environment Actions */}
                   <div className="flex items-center gap-2">
                     {openPorts.length > 0 && labState.status === 'running' && (
-                      <div className="flex items-center gap-1.5 mr-2">
+                      <div className="flex items-center gap-1.5">
                         {openPorts.map((port) => {
                           const destPath = resolveLabPreviewPath(labConfig, port);
                           const previewUrl = `${getOrchestratorUrl()}/labs/${labState.sessionId}/proxy/${port}/${destPath}`;
@@ -857,17 +857,13 @@ export default function LabClient({
                               href={previewUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-400 transition animate-in fade-in duration-300 hover:bg-emerald-500/20 hover:text-emerald-300"
-                              title={`Port ${port} is live! Click to open web preview in a new tab${destPath ? ` (/${destPath})` : ''}`}
+                              className="group inline-flex items-center gap-1.5 rounded border border-white/[0.08] bg-[#1e2433] px-2.5 py-1 text-xs font-mono text-slate-200 hover:border-white/[0.16] hover:bg-[#262e40] hover:text-white transition-colors"
+                              title={`Open service on port ${port}${destPath ? ` (/${destPath})` : ''}`}
                             >
-                              <span className="relative flex h-2 w-2">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                              </span>
-                              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                              <span>Open :{port}</span>
+                              <svg className="h-3 w-3 text-slate-400 group-hover:text-slate-200 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
                               </svg>
-                              <span>Preview :{port}</span>
                             </a>
                           );
                         })}

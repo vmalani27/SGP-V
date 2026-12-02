@@ -1,20 +1,17 @@
 # Chapter 3: Configuring Containers
 
-## The Unreachable server? 
+## Why Port Mapping and Runtime Config Matter
 
-You've been running a web service locally all morning. It works fine in your browser. You tell your teammate to hit `http://YOUR_IP:9090` so they can review the UI before you push it.
-
-They try. It times out. You check your container:
+You start an `nginx:alpine` container and inspect it:
 
 ```bash
+docker run -d --name web-isolated nginx:alpine
 docker ps
 ```
 
-The container is running. `docker logs` shows the service started normally. But your teammate still can't reach it.
+The container is running, and `docker logs web-isolated` confirms Nginx started cleanly on port `80`. Yet running `curl http://localhost:80` on the host returns `Connection refused`. Remove the test container with `docker rm -f web-isolated`.
 
-**This is the most common port mapping problem in Docker.** It has nothing to do with firewalls. The fix is one word in your `docker run` command. This chapter explains exactly what's happening and how to diagnose it.
-
-A second scenario: same image deployed to staging and production behaves completely differently — the staging database gets wiped, the production one doesn't. Same image. Different behaviour. That's the second thing this chapter covers: environment variables as the correct mechanism for per-environment configuration. Throughout this chapter, you will use the interactive terminal on the right to test environment variables, map ports, and diagnose container reachability.
+Because a container runs inside its own isolated network namespace, host traffic cannot reach port `80` until you publish it explicitly with `-p`. Services also need runtime configuration—such as database URLs, log levels, or feature flags—injected per environment without rebuilding the image. This chapter covers environment variables (`-e`, `--env-file`), port publishing (`-p`, `EXPOSE`), and host interface binding (`127.0.0.1` vs `0.0.0.0`).
 
 
 
@@ -95,11 +92,11 @@ docker port web
 docker ps
 ```
 
-### The 127.0.0.1 vs 0.0.0.0 problem
+### Choosing an interface: 127.0.0.1 vs 0.0.0.0
 
-This is what was happening to your teammate. By default, Docker binds published ports to `0.0.0.0` — all network interfaces — which means the port is reachable from your LAN, not just from localhost. But some setups (older Docker versions, custom configurations, Docker Desktop on certain OS versions) may bind to `127.0.0.1` (loopback only).
+When a service responds to `curl http://127.0.0.1:9090` on the host machine itself but times out for another machine on the LAN, that points to either a host firewall rule blocking port `9090` or Docker binding the port only to loopback (`127.0.0.1`) instead of all interfaces (`0.0.0.0`).
 
-When a port is bound to `127.0.0.1`, only processes on *that same machine* can reach it. Your teammate is on a different machine — the request never arrives.
+By default, `-p 9090:80` binds to `0.0.0.0` (all network interfaces). Prefixing `127.0.0.1:` restricts the published port to loopback so only processes on that same host can connect.
 
 You can control this explicitly:
 

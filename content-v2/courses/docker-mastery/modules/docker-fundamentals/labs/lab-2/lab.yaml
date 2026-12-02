@@ -19,16 +19,17 @@ setup:
        exit 127' || true
 
 objectives:
-  - Use docker ps -a to find containers in any state
-  - Use docker logs to read what a container printed before it crashed
-  - Use docker inspect to extract exit codes and configuration
+  - Identify stopped containers when inspecting container state
+  - Recover output emitted by a container before it stopped
+  - Extract recorded exit status and runtime configuration from a container
   - Identify the root cause of a container failure from evidence alone
 
 tasks:
   - id: find-all-containers
     summary: Locate both the running and exited containers.
     prompt: >-
-      Which command shows ALL containers, including ones that have exited?
+      You need to account for a container that is no longer active. Which command
+      includes stopped containers when listing container state?
     type: multiple_choice
     options:
       - "docker ps -a"
@@ -38,13 +39,13 @@ tasks:
     validation:
       expected_answer: "docker ps -a"
     error_message: >-
-      The correct command is docker ps -a. The -a flag shows all containers regardless of status.
+      The selected command does not include stopped containers when listing container state.
 
   - id: read-crash-logs
     summary: Read the logs from the crashed payment-api container.
     prompt: >-
-      The `payment-api` container has exited. Run the command to read what it
-      printed before it stopped, then save its last log line to `~/crash-reason.txt`.
+      `payment-api` has stopped. Record the final line it emitted before stopping
+      in `~/crash-reason.txt`.
     type: terminal_action
     validation:
       command: |-
@@ -69,8 +70,8 @@ tasks:
   - id: check-exit-code
     summary: Identify what exit code payment-api exited with.
     prompt: >-
-      Use `docker inspect` to find out the exact exit code `payment-api` recorded when it crashed.
-      Save the exit code as a plain number to `~/exit-code.txt`.
+      Record the numeric status reported for `payment-api` when it stopped as a
+      plain number in `~/exit-code.txt`.
     type: terminal_action
     validation:
       command: |-
@@ -130,8 +131,8 @@ tasks:
   - id: inspect-running-container
     summary: Extract the DB_HOST environment variable from api-service.
     prompt: >-
-      `api-service` is still running. Use `docker inspect` with a `--format` flag to extract
-      only its environment variables as JSON, then save the value of `DB_HOST` to `~/db-host.txt`.
+      `api-service` is still running. Extract the value of its `DB_HOST`
+      configuration and save only that value to `~/db-host.txt`.
     type: terminal_action
     validation:
       command: |-

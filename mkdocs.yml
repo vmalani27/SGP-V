@@ -1,0 +1,70 @@
+site_name: LabOps Documentation
+site_description: Architecture, development workflow, content authoring, and operations docs for LabOps.
+site_url: https://vmalani27.github.io/SGP-V/
+repo_url: https://github.com/vmalani27/SGP-V
+repo_name: vmalani27/SGP-V
+docs_dir: docs
+
+theme:
+  name: material
+  palette:
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to light mode
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to dark mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Overview: README.md
+  - Philosophy & Architecture:
+      - Architecture & Tools: 1-philosophy/architecture-and-tools.md
+      - Architecture Overview: architecture.md
+      - System Architecture: architecture/system-architecture.md
+      - Control-Plane Contracts: architecture/control-plane-contracts.md
+      - Phase 0 Decisions: 1-philosophy/PHASE-0.md
+  - Development & Operations:
+      - Setup Guide: 2-development/setup.md
+      - Development Guide: 2-development/development.md
+      - LabOps Core Guide: 2-development/labops-core.md
+      - Core Packages: 2-development/core-packages.md
+      - Base Images: 2-development/base-images.md
+      - Testing Guide: 2-development/TESTING.md
+  - Content & Pipeline:
+      - Content Authoring: 3-content-creation/CONTENT-AUTHORING.md
+      - Content Pipeline: 3-content-creation/CONTENT-PIPELINE.md
+      - CI/CD Pipeline: 3-content-creation/CI-CD-PIPELINE.md
+  - Deployment & Future:
+      - Deployment Guide: 4-deployment/deployment-guide.md
+      - Why Self-Hosted Runners: 4-deployment/why-self-hosted-runners.md
+      - Sysbox Compatibility Matrix: 5-future-tasks/investigate-compatiblity-matrix-linux.md
+      - Native App Distribution Roadmap: 5-future-tasks/native-app-distribution-roadmap.md
+  - Archive & Notes:
+      - Client App Plan (Archive): archive/CLIENT-APP-PLAN.md
+      - Marketing Notes: marketing/prompt.md

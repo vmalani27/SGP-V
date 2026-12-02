@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, getOrchestratorUrl } from '@/lib/api';
 import type { TerminalDemoSpec } from '@/lib/demo-directives';
 import LabTerminal, { type LabTerminalHandle } from '@/components/LabTerminal';
 
@@ -16,6 +16,7 @@ export default function DemoTerminal({ spec, onClose }: DemoTerminalProps) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{ wsUrl: string; wsToken: string; name: string } | null>(null);
+  const [openPorts, setOpenPorts] = useState<number[]>([]);
   const [resetKey, setResetKey] = useState(0);
   const [isMaximized, setIsMaximized] = useState(false);
   const terminalRef = useRef<LabTerminalHandle>(null);
@@ -88,11 +89,46 @@ export default function DemoTerminal({ spec, onClose }: DemoTerminalProps) {
     return () => controller.abort();
   }, [ensure, resetKey]);
 
+  // Live port-detection: poll open ports so Preview buttons appear whenever web services listen in the demo
+  useEffect(() => {
+    if (phase !== 'ready' || !session) {
+      setOpenPorts([]);
+      return;
+    }
+    let cancelled = false;
+    const pollPorts = async () => {
+      try {
+        const res = await api.demos.getOpenPorts(spec.id);
+        if (cancelled) return;
+        const detected = new Set<number>(Array.isArray(res?.open_ports) ? res.open_ports : []);
+        if (spec.port && !detected.has(spec.port)) {
+          try {
+            const check = await api.demos.checkPort(spec.id, spec.port);
+            if (check?.open) detected.add(spec.port);
+          } catch {}
+        }
+        if (cancelled) return;
+        const nextPorts = Array.from(detected).sort((a, b) => a - b);
+        setOpenPorts((prev) =>
+          prev.length === nextPorts.length && prev.every((v, i) => v === nextPorts[i]) ? prev : nextPorts
+        );
+      } catch {
+        // Demo container may be starting or resetting
+      }
+    };
+    pollPorts();
+    const timer = setInterval(pollPorts, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [phase, session, spec.id, spec.port]);
+
   const handleReset = async () => {
     setSession(null);
     setPhase('idle');
     try {
-      await api.demos.destroy(spec.id);
+      await api.demos.reset(spec.id);
     } catch {
       // ignore
     }
@@ -164,6 +200,30 @@ export default function DemoTerminal({ spec, onClose }: DemoTerminalProps) {
 
         {/* Right: Functional Controls */}
         <div className="flex items-center space-x-2">
+          {phase === 'ready' && openPorts.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              {openPorts.map((port) => {
+                const rawPath = spec.preview_path || spec.destination_url || '';
+                const destPath = rawPath.replace(/^\/+/, '');
+                const previewUrl = `${getOrchestratorUrl()}/demos/${encodeURIComponent(spec.id)}/proxy/${port}/${destPath}`;
+                return (
+                  <a
+                    key={port}
+                    href={previewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group inline-flex items-center gap-1.5 rounded border border-[#30363d] bg-[#21262d] px-2.5 py-1 text-xs font-mono text-[#c9d1d9] hover:border-[#484f58] hover:bg-[#30363d] hover:text-white transition-colors"
+                    title={`Open service on port ${port}${destPath ? ` (/${destPath})` : ''}`}
+                  >
+                    <span>Open :{port}</span>
+                    <svg className="w-3 h-3 text-[#8b949e] group-hover:text-[#c9d1d9] transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
+                    </svg>
+                  </a>
+                );
+              })}
+            </div>
+          )}
           <button
             onClick={handleClear}
             disabled={phase !== 'ready'}

@@ -9,14 +9,12 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $Repos = @(
     "vmalani/labops-images",
-    "vmalani/labops-images/orchestrator",
     "vmalani/labops-images/frontend",
     "vmalani/labops-images/content-sync",
     "vmalani/labops-images/lab-ubuntu",
     "vmalani/labops-images/lab-docker",
     "vmalani/labops-images/lab-docker-fundamentals",
     "vmalani/labops-images/lab-docker-build",
-    "labops-orchestrator",
     "labops-frontend",
     "labops-content-sync",
     "labops-lab-ubuntu",
