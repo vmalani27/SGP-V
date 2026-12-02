@@ -44,11 +44,6 @@ func Run(cfg config.Config) bool {
 
 	case "linux":
 		cliio.Println("Target Platform: Linux Native")
-		if !platform.CheckDependency("docker") {
-			cliio.Println("Error: 'docker' CLI is not installed.")
-			cliio.Println("Please install Docker: https://docs.docker.com/engine/install/")
-			return false
-		}
 		if !dockerx.EnsureReady("", os.Stdout, os.Stderr, cliio.Printf) {
 			cliio.Println("Error: Docker Engine could not be provisioned on Linux.")
 			return false

@@ -158,12 +158,14 @@ export DEBIAN_FRONTEND=noninteractive
 
 if [ "$(id -u)" -ne 0 ]; then
   SUDO="sudo"
+  CALLING_USER="$(id -un)"
 else
   SUDO=""
+  CALLING_USER="${SUDO_USER:-}"
 fi
 
 $SUDO apt-get update -y || true
-$SUDO apt-get install -y ca-certificates curl gnupg lsb-release jq apt-transport-https rsync kmod || true
+$SUDO apt-get install -y ca-certificates curl gnupg lsb-release jq apt-transport-https rsync kmod acl "linux-headers-$(uname -r)" || $SUDO apt-get install -y ca-certificates curl gnupg lsb-release jq apt-transport-https rsync kmod acl || true
 
 $SUDO install -m 0755 -d /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/ubuntu/gpg | $SUDO gpg --dearmor --yes --batch -o /etc/apt/keyrings/docker.gpg || true
@@ -222,6 +224,20 @@ $SUDO systemctl enable --now sysbox 2>/dev/null || $SUDO service sysbox start 2>
 $SUDO systemctl enable sysbox 2>/dev/null || true
 $SUDO systemctl restart docker 2>/dev/null || $SUDO service docker restart 2>/dev/null || true
 $SUDO systemctl enable --now docker 2>/dev/null || $SUDO service docker start 2>/dev/null || true
+
+if [ -n "$CALLING_USER" ] && [ "$CALLING_USER" != "root" ]; then
+  $SUDO groupadd -f docker 2>/dev/null || true
+  $SUDO usermod -aG docker "$CALLING_USER" 2>/dev/null || true
+  for i in 1 2 3 4 5; do
+    if [ -S /var/run/docker.sock ]; then
+      if command -v setfacl >/dev/null 2>&1; then
+        $SUDO setfacl -m "u:${CALLING_USER}:rw" /var/run/docker.sock 2>/dev/null || true
+      fi
+      break
+    fi
+    sleep 1
+  done
+fi
 `
 
 	cleanScript := strings.ReplaceAll(script, "\r\n", "\n")
