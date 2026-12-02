@@ -6,8 +6,7 @@ set -euo pipefail
 
 REGISTRY="${ECR_REGISTRY:-public.ecr.aws/i9t1l0m7}"
 TAG="${1:-dev}"
-ORCHESTRATOR_DIR="/opt/sgp/orchestrator"
-LAB_IMAGES_DIR="$ORCHESTRATOR_DIR/lab-images"
+LAB_IMAGES_DIR="/opt/sgp/lab-images"
 
 echo "==> Preparing lab container images (Tag: $TAG)..."
 
@@ -26,12 +25,12 @@ pull_or_build() {
   fi
 }
 
-pull_or_build "$REGISTRY/labops-lab-ubuntu:$TAG" "labops-ubuntu:latest" "Dockerfile.ubuntu"
-pull_or_build "$REGISTRY/labops-lab-centos:$TAG" "labops-centos:latest" "Dockerfile.centos"
-pull_or_build "$REGISTRY/labops-lab-docker:$TAG" "labops-docker:latest" "Dockerfile.docker"
-pull_or_build "$REGISTRY/labops-lab-docker-fundamentals:$TAG" "labops-docker-fundamentals:latest" "Dockerfile.docker-fundamentals"
-pull_or_build "$REGISTRY/labops-lab-docker-build:$TAG" "labops-docker-build:latest" "Dockerfile.docker-build"
-pull_or_build "$REGISTRY/labops-lab-git-fundamentals:$TAG" "labops-git-fundamentals:latest" "Dockerfile.git-fundamentals"
+pull_or_build "$REGISTRY/labops-ubuntu:$TAG" "labops-ubuntu:latest" "Dockerfile.ubuntu"
+pull_or_build "$REGISTRY/labops-centos:$TAG" "labops-centos:latest" "Dockerfile.centos"
+pull_or_build "$REGISTRY/labops-docker:$TAG" "labops-docker:latest" "Dockerfile.docker"
+pull_or_build "$REGISTRY/labops-docker-fundamentals:$TAG" "labops-docker-fundamentals:latest" "Dockerfile.docker-fundamentals"
+pull_or_build "$REGISTRY/labops-docker-build:$TAG" "labops-docker-build:latest" "Dockerfile.docker-build"
+pull_or_build "$REGISTRY/labops-git-fundamentals:$TAG" "labops-git-fundamentals:latest" "Dockerfile.git-fundamentals"
 
 echo "==> All lab images ready:"
 echo "    - labops-ubuntu:latest"
