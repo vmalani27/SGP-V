@@ -1,0 +1,138 @@
+id: lab-2
+title: Controlling Streams, Pipes, and Exit Codes
+difficulty: beginner
+estimated_time: 15
+tags:
+  - linux
+  - streams
+  - redirection
+  - exit-codes
+environment: centos-basic
+
+objectives:
+  - Separate stdout and stderr from a running script
+  - Merge both streams into a single file in the proper order
+  - Capture and interpret process exit codes
+
+setup:
+  - command: >-
+      rm -rf /home/student/streams &&
+      mkdir -p /home/student/streams &&
+      cat << 'EOF' > /usr/local/bin/health-report
+      #!/usr/bin/env bash
+      echo "OK: api-gateway responding"
+      echo "OK: cache-hit-ratio 94%"
+      echo "WARN: disk latency elevated on /var" >&2
+      echo "ERROR: replica-2 unreachable" >&2
+      echo "OK: queue-depth 12"
+      exit 42
+      EOF
+      chmod 755 /usr/local/bin/health-report &&
+      chown -R student:student /home/student/streams
+
+tasks:
+  - id: stream-fd-knowledge
+    summary: Identify the file descriptor number used by stderr.
+    prompt: >-
+      When redirecting only error output with `2> errors.log`, what does the number `2` represent?
+    type: multiple_choice
+    options:
+      - "Standard error (stderr), the diagnostic output file descriptor"
+      - "Standard input (stdin), the keyboard input stream"
+      - "Standard output (stdout), the normal output stream"
+      - "The exit code returned when a file is not found"
+    validation:
+      expected_answer: "Standard error (stderr), the diagnostic output file descriptor"
+    error_message: >-
+      File descriptor 2 does not correspond to that stream.
+
+  - id: split-stdout-stderr
+    summary: Capture stdout and stderr of health-report into separate files.
+    prompt: >-
+      Run `/usr/local/bin/health-report` once, redirecting its standard output to
+      `~/streams/out.log` and its standard error to `~/streams/err.log`.
+    type: terminal_action
+    hints:
+      - "You can specify both `>` and `2>` on the same command invocation."
+    solution:
+      command: "/usr/local/bin/health-report > ~/streams/out.log 2> ~/streams/err.log"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        out_p = os.path.expanduser('~/streams/out.log')
+        err_p = os.path.expanduser('~/streams/err.log')
+        if not (os.path.isfile(out_p) and os.path.isfile(err_p)):
+            print('Missing log files')
+            sys.exit(0)
+        out_txt = open(out_p).read()
+        err_txt = open(err_p).read()
+        if 'OK: api-gateway' in out_txt and 'ERROR:' not in out_txt and 'ERROR: replica-2' in err_txt and 'OK:' not in err_txt:
+            print('RESULT_OK')
+        else:
+            print('Streams are not cleanly separated.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/streams/out.log and ~/streams/err.log do not exist or do not cleanly separate stdout from stderr.
+
+  - id: merge-streams
+    summary: Capture both stdout and stderr together in combined.log.
+    prompt: >-
+      Run `/usr/local/bin/health-report` again so that both `stdout` and `stderr`
+      are written together into `~/streams/combined.log`.
+    type: terminal_action
+    hints:
+      - "Redirect stdout first, then duplicate file descriptor 2 onto file descriptor 1."
+    solution:
+      command: "/usr/local/bin/health-report > ~/streams/combined.log 2>&1"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        p = os.path.expanduser('~/streams/combined.log')
+        if not os.path.isfile(p):
+            print('Missing combined.log')
+            sys.exit(0)
+        txt = open(p).read()
+        if 'OK: queue-depth 12' in txt and 'ERROR: replica-2 unreachable' in txt and 'WARN: disk latency' in txt:
+            print('RESULT_OK')
+        else:
+            print('Combined log is missing stdout or stderr lines.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/streams/combined.log is missing or does not contain both stdout and stderr lines.
+
+  - id: record-exit-code
+    summary: Capture the numeric exit code of health-report.
+    prompt: >-
+      Determine the exact numeric exit code returned by `/usr/local/bin/health-report`
+      and save just that number to `~/streams/exit_code.txt`.
+    type: terminal_action
+    hints:
+      - "Inspect `$?` immediately after running the script."
+    solution:
+      command: "/usr/local/bin/health-report >/dev/null 2>&1; echo $? > ~/streams/exit_code.txt"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        p = os.path.expanduser('~/streams/exit_code.txt')
+        if not os.path.isfile(p):
+            print('Missing exit_code.txt')
+            sys.exit(0)
+        if open(p).read().strip() == '42':
+            print('RESULT_OK')
+        else:
+            print('Unexpected exit code recorded.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/streams/exit_code.txt is missing or does not contain the exact exit code returned by health-report.
+
+completion:
+  required_tasks: all

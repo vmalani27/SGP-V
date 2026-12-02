@@ -1,0 +1,158 @@
+id: lab-2
+title: Diagnosing a Container Failure
+difficulty: beginner
+environment: docker-fundamentals
+
+setup:
+  - command: "usermod -aG docker student"
+  - command: >-
+      docker run -d --name api-service
+      -e DB_HOST=postgres-db
+      -e DB_PORT=5432
+      alpine:latest sleep 3600
+  - command: >-
+      docker run --name payment-api alpine:latest sh -c
+      'echo "INFO: payment-api starting up" &&
+       echo "INFO: loading config from /app/config.yaml" &&
+       echo "ERROR: config file not found at /app/config.yaml" &&
+       echo "FATAL: cannot start without configuration" &&
+       exit 127' || true
+
+objectives:
+  - Identify stopped containers when inspecting container state
+  - Recover output emitted by a container before it stopped
+  - Extract recorded exit status and runtime configuration from a container
+  - Identify the root cause of a container failure from evidence alone
+
+tasks:
+  - id: find-all-containers
+    summary: Locate both the running and exited containers.
+    prompt: >-
+      You need to account for a container that is no longer active. Which command
+      includes stopped containers when listing container state?
+    type: multiple_choice
+    options:
+      - "docker ps -a"
+      - "docker ps --all-states"
+      - "docker container list --exited"
+      - "docker inspect --running=false"
+    validation:
+      expected_answer: "docker ps -a"
+    error_message: >-
+      The selected command does not include stopped containers when listing container state.
+
+  - id: read-crash-logs
+    summary: Read the logs from the crashed payment-api container.
+    prompt: >-
+      `payment-api` has stopped. Record the final line it emitted before stopping
+      in `~/crash-reason.txt`.
+    type: terminal_action
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        path = os.path.expanduser('~/crash-reason.txt')
+        if not os.path.isfile(path):
+            print('File missing.')
+            sys.exit(0)
+        with open(path) as f:
+            content = f.read().strip()
+        if 'cannot start' in content.lower() or 'config' in content.lower() or 'fatal' in content.lower():
+            print('LOGS_READ')
+        else:
+            print('File does not contain the crash reason from docker logs.')
+        "
+      match_type: exact
+      expected_output: LOGS_READ
+    error_message: >-
+      ~/crash-reason.txt is missing or does not contain the crash reason from the container logs.
+
+  - id: check-exit-code
+    summary: Identify what exit code payment-api exited with.
+    prompt: >-
+      Record the numeric status reported for `payment-api` when it stopped as a
+      plain number in `~/exit-code.txt`.
+    type: terminal_action
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        path = os.path.expanduser('~/exit-code.txt')
+        if not os.path.isfile(path):
+            print('File missing.')
+            sys.exit(0)
+        with open(path) as f:
+            content = f.read().strip()
+        if content == '127':
+            print('EXIT_CODE_OK')
+        else:
+            print(f'Expected 127, got: {content}')
+        "
+      match_type: exact
+      expected_output: EXIT_CODE_OK
+    error_message: >-
+      ~/exit-code.txt is missing or does not contain the recorded numeric exit code.
+
+  - id: remove-failed-container
+    summary: Remove the failed container.
+    prompt: >-
+      `payment-api` has already exited and you have finished inspecting it.
+
+      Remove the stopped container, then use Docker to verify that it no longer
+      exists.
+
+      Do not remove `api-service`, which is still running.
+    type: terminal_action
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys
+
+        result = subprocess.run(
+            ['docker', 'ps', '-a', '--filter', 'name=^payment-api$'],
+            capture_output=True,
+            text=True
+        )
+
+        lines = result.stdout.strip().splitlines()
+
+        if len(lines) == 1:
+            print('LIFECYCLE_OK')
+        elif len(lines) > 1:
+            print('RESULT_FAIL: payment-api still exists')
+        else:
+            print('RESULT_FAIL: could not verify container state')
+        "
+      match_type: exact
+      expected_output: LIFECYCLE_OK
+    error_message: >-
+      Container payment-api still exists. Ensure the stopped container is removed while leaving api-service running.
+
+  - id: inspect-running-container
+    summary: Extract the DB_HOST environment variable from api-service.
+    prompt: >-
+      `api-service` is still running. Extract the value of its `DB_HOST`
+      configuration and save only that value to `~/db-host.txt`.
+    type: terminal_action
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        path = os.path.expanduser('~/db-host.txt')
+        if not os.path.isfile(path):
+            print('File missing.')
+            sys.exit(0)
+        with open(path) as f:
+            content = f.read().strip()
+        if content == 'postgres-db':
+            print('INSPECT_OK')
+        else:
+            print(f'Expected postgres-db, got: {content}')
+        "
+      match_type: exact
+      expected_output: INSPECT_OK
+    error_message: >-
+      ~/db-host.txt is missing or does not contain the extracted DB_HOST value.
+
+completion:
+  required_tasks: all

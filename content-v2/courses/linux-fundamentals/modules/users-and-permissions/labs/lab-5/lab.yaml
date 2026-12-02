@@ -1,0 +1,135 @@
+id: lab-5
+title: Fixing Broken Permissions and Ownership
+difficulty: beginner
+estimated_time: 20
+tags:
+  - linux
+  - permissions
+  - chmod
+  - chown
+environment: centos-basic
+
+objectives:
+  - Restore proper user and group ownership across /srv/payments
+  - Restrict private keys and secrets to owner-only permissions
+  - Configure executable permissions on scripts cleanly
+
+setup:
+  - command: >-
+      rm -rf /srv/payments /home/student/.ssh/deploy_key &&
+      mkdir -p /srv/payments /home/student/.ssh &&
+      printf '#!/usr/bin/env bash\necho "PAYMENTS_RUNNING"\n' > /srv/payments/run.sh &&
+      printf 'STRIPE_KEY=sk_test_0000\n' > /srv/payments/secrets.env &&
+      printf 'PUBLIC_MODE=sandbox\n' > /srv/payments/app.conf &&
+      printf 'PRIVATE_KEY_PLACEHOLDER\n' > /home/student/.ssh/deploy_key &&
+      chmod 644 /srv/payments/run.sh &&
+      chmod 644 /srv/payments/secrets.env &&
+      chmod 644 /srv/payments/app.conf &&
+      chmod 644 /home/student/.ssh/deploy_key &&
+      chown -R root:root /srv/payments &&
+      chown student:student /home/student/.ssh &&
+      chmod 700 /home/student/.ssh &&
+      chown student:student /home/student/.ssh/deploy_key
+
+tasks:
+  - id: directory-exec-bit
+    summary: Identify why directory traversal fails without the execute bit.
+    prompt: >-
+      A colleague creates a directory with mode `644` (`drw-r--r--`). When `student`
+      tries to `cd` into it or read a file inside it, Linux returns `Permission denied`. Why?
+    type: multiple_choice
+    options:
+      - "Directories require the execute (`x`) bit to traverse into them and access files inside."
+      - "Mode 644 marks a directory as compressed read-only archive storage."
+      - "Linux directories require the sticky bit before non-root users can open files."
+      - "The write (`w`) bit is mandatory for any user to read filenames inside a directory."
+    validation:
+      expected_answer: "Directories require the execute (`x`) bit to traverse into them and access files inside."
+    error_message: >-
+      That does not explain the role of the execute bit on directories.
+
+  - id: fix-payments-ownership
+    summary: Transfer ownership of /srv/payments recursively to student:student.
+    prompt: >-
+      Change ownership of `/srv/payments` and all files inside it so they are
+      owned by user `student` and group `student`.
+    type: terminal_action
+    hints:
+      - "Use recursive ownership change across `/srv/payments`."
+    solution:
+      command: "sudo chown -R student:student /srv/payments"
+    validation:
+      command: |-
+        python3 -c "
+        import os, pwd, grp, sys
+        uid = pwd.getpwnam('student').pw_uid
+        gid = grp.getgrnam('student').gr_gid
+        for path in ['/srv/payments', '/srv/payments/run.sh', '/srv/payments/secrets.env', '/srv/payments/app.conf']:
+            st = os.stat(path)
+            if st.st_uid != uid or st.st_gid != gid:
+                print(f'Wrong owner on {path}')
+                sys.exit(0)
+        print('RESULT_OK')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      /srv/payments or files inside it are not owned by student:student.
+
+  - id: secure-secrets-and-ssh-key
+    summary: Lock down deploy_key and secrets.env to mode 0600.
+    prompt: >-
+      Restrict permissions on both `/home/student/.ssh/deploy_key` and
+      `/srv/payments/secrets.env` so only the owner can read or write them (`0600`).
+    type: terminal_action
+    hints:
+      - "Mode `0600` grants read and write exclusively to the owning user."
+    solution:
+      command: "chmod 600 /home/student/.ssh/deploy_key /srv/payments/secrets.env"
+    validation:
+      command: |-
+        python3 -c "
+        import os, stat, sys
+        for path in ['/home/student/.ssh/deploy_key', '/srv/payments/secrets.env']:
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+            if mode != 0o600:
+                print(f'{path} has mode {oct(mode)}, expected 0o600')
+                sys.exit(0)
+        print('RESULT_OK')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      Either deploy_key or secrets.env does not have exact mode 0600.
+
+  - id: make-run-script-executable
+    summary: Make /srv/payments/run.sh executable without world write access.
+    prompt: >-
+      Set permissions on `/srv/payments/run.sh` to `0750` so `student` can execute
+      it while others have no access, then execute it and save its output to `~/payments-status.txt`.
+    type: terminal_action
+    hints:
+      - "Update the script's mode first, then run `/srv/payments/run.sh` redirecting output."
+    solution:
+      command: "chmod 750 /srv/payments/run.sh && /srv/payments/run.sh > ~/payments-status.txt"
+    validation:
+      command: |-
+        python3 -c "
+        import os, stat, sys
+        script = '/srv/payments/run.sh'
+        out = os.path.expanduser('~/payments-status.txt')
+        if stat.S_IMODE(os.stat(script).st_mode) != 0o750:
+            print('Script mode is not 0750')
+            sys.exit(0)
+        if not os.path.isfile(out) or open(out).read().strip() != 'PAYMENTS_RUNNING':
+            print('Missing or unexpected script output.')
+            sys.exit(0)
+        print('RESULT_OK')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      /srv/payments/run.sh does not have mode 0750 or ~/payments-status.txt does not contain PAYMENTS_RUNNING.
+
+completion:
+  required_tasks: all

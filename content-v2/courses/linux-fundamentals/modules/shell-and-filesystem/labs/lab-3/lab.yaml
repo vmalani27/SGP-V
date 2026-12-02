@@ -1,0 +1,146 @@
+id: lab-3
+title: Triaging Production Logs and Patching Config
+difficulty: beginner
+estimated_time: 20
+tags:
+  - linux
+  - grep
+  - awk
+  - sed
+environment: centos-basic
+
+objectives:
+  - Extract error lines and counts from a web access log
+  - Identify the top offending IP address using awk, sort, and uniq
+  - Update a configuration key safely with sed
+
+setup:
+  - command: >-
+      rm -rf /var/log/checkout /home/student/checkout &&
+      mkdir -p /var/log/checkout /home/student/checkout &&
+      cat << 'EOF' > /var/log/checkout/access.log
+      10.0.4.12 GET /health 200 12ms
+      10.0.4.19 POST /api/pay 500 842ms
+      10.0.4.15 GET /catalog 200 18ms
+      10.0.4.19 POST /api/pay 500 910ms
+      10.0.4.22 GET /api/pay 500 790ms
+      10.0.4.19 POST /api/pay 500 880ms
+      10.0.4.12 GET /catalog 200 14ms
+      10.0.4.19 POST /api/pay 500 905ms
+      10.0.4.30 GET /health 200 9ms
+      10.0.4.22 POST /api/pay 500 811ms
+      10.0.4.15 GET /api/cart 200 22ms
+      10.0.4.19 POST /api/pay 500 912ms
+      EOF
+      cat << 'EOF' > /home/student/checkout/routes.conf
+      upstream=payment-ledger:8443
+      retries=2
+      timeout_ms=500
+      log_level=info
+      EOF
+      chown -R student:student /home/student/checkout
+
+tasks:
+  - id: sort-before-uniq
+    summary: Explain why sort precedes uniq -c in log pipelines.
+    prompt: >-
+      Why must `sort` run before `uniq -c` when counting IP addresses across an unsorted log file?
+    type: multiple_choice
+    options:
+      - "uniq only collapses adjacent identical lines, so scattered duplicates stay uncounted without sorting first."
+      - "uniq refuses to read from standard input unless sorted lines end with a null byte."
+      - "sort converts IP addresses into hostnames before uniq can tally them."
+      - "uniq strips whitespace from the first column only when piped from sort."
+    validation:
+      expected_answer: "uniq only collapses adjacent identical lines, so scattered duplicates stay uncounted without sorting first."
+    error_message: >-
+      That does not accurately explain how uniq processes duplicate lines.
+
+  - id: extract-500-errors
+    summary: Save all HTTP 500 lines from the checkout access log.
+    prompt: >-
+      Extract every line containing HTTP status `500` from `/var/log/checkout/access.log`
+      and write those matching lines to `~/checkout/errors-500.log`.
+    type: terminal_action
+    hints:
+      - "Use `grep` to match the status code and redirect `stdout` to the target file."
+    solution:
+      command: "grep ' 500 ' /var/log/checkout/access.log > ~/checkout/errors-500.log"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        p = os.path.expanduser('~/checkout/errors-500.log')
+        if not os.path.isfile(p):
+            print('Missing errors-500.log')
+            sys.exit(0)
+        lines = [l for l in open(p).read().splitlines() if l.strip()]
+        if len(lines) == 7 and all(' 500 ' in l for l in lines):
+            print('RESULT_OK')
+        else:
+            print(f'Expected 7 HTTP 500 lines, got {len(lines)}')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/checkout/errors-500.log is missing or does not contain exclusively the 7 HTTP 500 log entries.
+
+  - id: top-failing-ip
+    summary: Identify the IP address with the most HTTP 500 errors.
+    prompt: >-
+      Find which client IP address generated the highest number of `500` errors in
+      `/var/log/checkout/access.log` and write only that IP address to `~/checkout/top-ip.txt`.
+    type: terminal_action
+    hints:
+      - "Extract column 1 from the 500 lines, then sort, count with `uniq -c`, and sort numerically descending."
+    solution:
+      command: "grep ' 500 ' /var/log/checkout/access.log | awk '{print $1}' | sort | uniq -c | sort -nr | head -n 1 | awk '{print $2}' > ~/checkout/top-ip.txt"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        p = os.path.expanduser('~/checkout/top-ip.txt')
+        if not os.path.isfile(p):
+            print('Missing top-ip.txt')
+            sys.exit(0)
+        if open(p).read().strip() == '10.0.4.19':
+            print('RESULT_OK')
+        else:
+            print('Incorrect top IP address.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/checkout/top-ip.txt is missing or does not contain the IP address with the most 500 responses.
+
+  - id: patch-route-timeout
+    summary: Increase timeout_ms from 500 to 3000 in routes.conf.
+    prompt: >-
+      Update `~/checkout/routes.conf` so `timeout_ms=500` becomes `timeout_ms=3000`
+      while preserving all other settings.
+    type: terminal_action
+    hints:
+      - "Use `sed -i` with a substitution expression on `~/checkout/routes.conf`."
+    solution:
+      command: "sed -i 's/^timeout_ms=500$/timeout_ms=3000/' ~/checkout/routes.conf"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        p = os.path.expanduser('~/checkout/routes.conf')
+        if not os.path.isfile(p):
+            print('Missing routes.conf')
+            sys.exit(0)
+        lines = open(p).read().splitlines()
+        if 'timeout_ms=3000' in lines and 'retries=2' in lines and 'upstream=payment-ledger:8443' in lines:
+            print('RESULT_OK')
+        else:
+            print('routes.conf does not match expected configuration.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/checkout/routes.conf does not have timeout_ms=3000 or other lines were altered.
+
+completion:
+  required_tasks: all

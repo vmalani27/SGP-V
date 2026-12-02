@@ -1,0 +1,197 @@
+id: lab-3
+title: "Staging Selectively: Clean Commits from a Messy Working Tree"
+difficulty: beginner
+estimated_time: 20
+tags:
+  - git
+  - staging
+  - fundamentals
+environment: git-fundamentals
+summary: >
+  Practice reviewing uncommitted modifications across multiple files, organizing
+  them into separate atomic commits, and discarding throwaway changes.
+
+objectives:
+  - Stage individual files to create atomic commits
+  - Use git status and git diff to understand the working tree state
+  - Discard unwanted working tree changes with git restore
+  - Push clean commits to the remote tracking branch
+
+setup:
+  - command: >
+      rm -rf /home/student/webapp &&
+      mkdir -p /home/student/webapp && cd /home/student/webapp &&
+      git init -b main &&
+      git config user.email "student@labops.local" &&
+      git config user.name "Student" &&
+      printf 'def authenticate(user, password):\n    if password == "":\n        return False\n    return check_db(user, password)\n' > auth.py &&
+      printf 'body { font-family: sans-serif; }\n.button { background: red; color: white; }\n' > styles.css &&
+      printf 'import logging\nlogging.basicConfig(level=logging.DEBUG)\n\ndef process_request(req):\n    logging.debug("Request received: %s", req)\n    return handle(req)\n' > api.py &&
+      git add auth.py styles.css api.py &&
+      git commit -m "Initial application files" &&
+      git remote add origin http://git-server:3000/student/webapp.git &&
+      git push -u --force origin main &&
+      printf 'def authenticate(user, password):\n    if not password:\n        return False\n    return check_db(user, password)\n' > auth.py &&
+      printf 'body { font-family: sans-serif; }\n.button { background: #2563eb; color: white; }\n' > styles.css &&
+      printf 'import logging\nlogging.basicConfig(level=logging.DEBUG)\n\ndef process_request(req):\n    logging.debug("DEBUG: raw request dump: %s", req)\n    logging.debug("DEBUG: entering process_request")\n    return handle(req)\n' > api.py
+
+completion:
+  required_tasks: all
+
+tasks:
+  - id: survey-the-damage
+    summary: Explore the workspace
+    prompt: >-
+      Inspect the uncommitted changes in `/home/student/webapp`. What happens if
+      you stage and commit the entire directory under a single commit titled `"Fix login"`?
+    type: multiple_choice
+    options:
+      - "Temporary debug logs and CSS changes would be saved together in the same commit as the login fix."
+      - "Git would only commit `auth.py` and automatically ignore the changes in `api.py` and `styles.css`."
+      - "Git would reject the commit because Python code and CSS styles cannot be saved in the same commit."
+      - "Git would erase the changes in `api.py` and `styles.css` because they do not relate to the login fix."
+    validation:
+      expected_answer: "Temporary debug logs and CSS changes would be saved together in the same commit as the login fix."
+
+  - id: commit-auth-fix
+    summary: Commit the authentication fix
+    prompt: >-
+      In `/home/student/webapp`, stage and commit only `auth.py` with a descriptive
+      message while leaving `styles.css` and `api.py` unstaged.
+    type: terminal_action
+    solution:
+      command: "cd /home/student/webapp && git add auth.py && git commit -m 'Fix empty-string password check to also reject None'"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys, os
+        os.chdir('/home/student/webapp')
+
+        log = subprocess.run(['git', 'log', '--oneline', '-1', '--name-only'], capture_output=True, text=True).stdout
+        if 'auth.py' not in log:
+            print('RESULT_FAIL: auth.py not in last commit')
+            sys.exit(1)
+
+        status = subprocess.run(['git', 'status'], capture_output=True, text=True).stdout
+        if 'styles.css' not in status or 'api.py' not in status:
+            print('RESULT_FAIL: expected styles.css and api.py to remain unstaged')
+            sys.exit(1)
+
+        print('RESULT_OK')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      `auth.py` is not committed alone, or `styles.css` and `api.py` do not remain unstaged.
+
+  - id: commit-css-fix
+    summary: Commit the CSS change
+    prompt: >-
+      In `/home/student/webapp`, stage and commit only `styles.css` with a descriptive
+      message while leaving `api.py` unstaged.
+    type: terminal_action
+    solution:
+      command: "cd /home/student/webapp && git add styles.css && git commit -m 'Fix button colour from red to brand blue'"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys, os
+        os.chdir('/home/student/webapp')
+
+        log = subprocess.run(['git', 'log', '--oneline', '-2', '--name-only'], capture_output=True, text=True).stdout
+        if 'styles.css' not in log:
+            print('RESULT_FAIL: styles.css not committed yet')
+            sys.exit(1)
+
+        status = subprocess.run(['git', 'status'], capture_output=True, text=True).stdout
+        if 'api.py' not in status:
+            print('RESULT_FAIL: api.py should still be modified')
+            sys.exit(1)
+
+        print('RESULT_OK')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      `styles.css` was not committed in its own commit, or `api.py` is no longer an unstaged modification.
+
+  - id: discard-debug-changes
+    summary: Discard the local debug changes in api.py
+    prompt: >-
+      Discard the unstaged debug modifications in `api.py` so the file returns to
+      its last committed state and the working tree is clean.
+    type: terminal_action
+    solution:
+      command: "cd /home/student/webapp && git restore api.py"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys, os
+        os.chdir('/home/student/webapp')
+
+        diff = subprocess.run(['git', 'diff', 'api.py'], capture_output=True, text=True).stdout
+        if diff.strip():
+            print('RESULT_FAIL: api.py still contains unstaged modifications')
+            sys.exit(1)
+
+        print('RESULT_OK')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      `api.py` still contains uncommitted modifications in the working tree.
+
+  - id: read-the-history
+    summary: Confirm the commit history tells a clean story
+    prompt: >-
+      Which command displays only the commit summary and list of modified files for
+       the most recent commit, without printing the line-level diff?
+    type: multiple_choice
+    options:
+      - "git log --oneline -1 --name-only"
+      - "git diff HEAD"
+      - "git status --short"
+      - "git show --stat"
+    validation:
+      expected_answer: "git log --oneline -1 --name-only"
+
+  - id: publish-atomic-commits
+    summary: Push your clean atomic commits to the remote repository
+    prompt: >-
+      Publish your local `main` commits in `/home/student/webapp` to `origin/main`.
+    type: terminal_action
+    solution:
+      command: "cd /home/student/webapp && git push"
+    validation:
+      command: |-
+        python3 -c "
+        import subprocess, sys, os
+        cwd = '/home/student/webapp'
+
+        # Check clean tree
+        status = subprocess.run(['git', 'status', '--porcelain'], capture_output=True, text=True, cwd=cwd).stdout
+        if status.strip():
+            print('RESULT_FAIL: Working tree has uncommitted modifications.')
+            sys.exit(0)
+
+        # Check local HEAD equals remote main
+        head = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True, cwd=cwd).stdout.strip()
+        remote_head = subprocess.run(['git', 'ls-remote', 'origin', 'refs/heads/main'], capture_output=True, text=True, cwd=cwd).stdout.split()
+        remote_sha = remote_head[0] if remote_head else ''
+
+        if not head or remote_sha != head:
+            print('RESULT_FAIL: Remote main does not match local HEAD.')
+            sys.exit(0)
+
+        # Check commit count
+        log = subprocess.run(['git', 'log', '--oneline'], capture_output=True, text=True, cwd=cwd).stdout.strip().splitlines()
+        if len(log) < 3:
+            print('RESULT_FAIL: Expected at least 3 commits in history.')
+            sys.exit(0)
+
+        print('PUSH_OK')
+        "
+      match_type: exact
+      expected_output: PUSH_OK
+    error_message: >-
+      `origin/main` does not match your local `HEAD`, or the working tree is not clean.

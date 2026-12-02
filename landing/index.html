@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en" class="dark scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LabOps — Hands-on Cloud & DevOps Sandboxes</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            canvas: '#090a0f',
+            panel: '#161a24',
+            panelSoft: '#121620',
+            borderDim: 'rgba(255, 255, 255, 0.08)',
+            accent: '#60a5fa',
+            accentHover: '#3b82f6',
+            success: '#34d399',
+          },
+          fontFamily: {
+            heading: ['"Space Grotesk"', 'sans-serif'],
+            sans: ['"IBM Plex Sans"', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #090a0f;
+      color: #cbd5e1;
+      font-family: 'IBM Plex Sans', sans-serif;
+    }
+    h1, h2, h3, h4, .font-heading {
+      font-family: 'Space Grotesk', sans-serif;
+    }
+    code, pre, .font-mono {
+      font-family: 'IBM Plex Mono', monospace;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-canvas text-slate-300 selection:bg-blue-500/30 selection:text-white flex flex-col justify-between">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-50 border-b border-borderDim bg-[#090a0f]/80 backdrop-blur-md">
+    <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-7 h-7 rounded-md bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 font-mono text-xs font-bold">
+          &gt;_
+        </div>
+        <span class="font-heading font-bold text-base text-white tracking-tight">LabOps</span>
+        <!-- <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-white/[0.05] border border-borderDim text-slate-400">local-first</span> -->
+      </div>
+
+      <nav class="flex items-center gap-6 text-sm">
+        <a href="#features" class="text-slate-400 hover:text-white transition">Features</a>
+        <a href="#cli-ref" onclick="openCliRef()" class="text-slate-400 hover:text-white transition">CLI Reference</a>
+        <!-- <a href="#curriculum" class="text-slate-400 hover:text-white transition">Curriculum</a> -->
+        <a href="#download" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs transition shadow-sm">
+          Get Started
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1">
+
+    <!-- Hero Section -->
+    <section class="pt-20 pb-12 px-6 max-w-6xl mx-auto text-center space-y-6">
+      <!-- <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-borderDim text-xs text-slate-400 font-mono">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        Live Linux &amp; Container Sandboxes
+      </div> -->
+
+      <h1 class="text-4xl sm:text-6xl font-heading font-bold text-white tracking-tight leading-[1.12] max-w-4xl mx-auto">
+        Learn DevOps<br>
+        <span class="text-blue-400">by just installing one application</span>
+      </h1>
+
+      <p class="text-base sm:text-lg text-slate-400 max-w-2xl mx-auto leading-relaxed">
+        Real Linux Lab Playgrounds running directly in your browser.
+      </p>
+
+      <div class="pt-2 flex items-center justify-center gap-3">
+        <a href="#download" class="px-6 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition shadow-sm">
+          Get Started
+        </a>
+        <a href="#features" class="px-5 py-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.08] border border-borderDim text-slate-300 font-semibold text-sm transition">
+          Explore Features &darr;
+        </a>
+      </div>
+
+      <!-- Hero Shot (Image 1: chapter-container-lifecycle.png) -->
+      <div class="pt-10 max-w-5xl mx-auto relative">
+        <div class="absolute -top-10 left-1/2 -translate-x-1/2 w-3/4 h-64 bg-blue-600/10 blur-3xl -z-10 rounded-full pointer-events-none"></div>
+
+        <div class="relative rounded-xl border border-white/[0.08] bg-[#0c0d12] p-1.5 shadow-2xl ring-1 ring-white/[0.05]">
+          <div class="relative w-full overflow-hidden rounded-lg bg-[#090a0f]">
+            <img 
+              src="assets/chapter-container-lifecycle.png" 
+              alt="LabOps Interactive Chapter & Terminal Sandbox Preview"
+              class="w-full h-auto block select-none rounded-lg"
+              loading="eager"
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- Merged Features & Break/Fix Section -->
+    <section id="features" class="relative mx-auto max-w-7xl px-6 py-20 lg:px-8 border-t border-borderDim">
+      <div class="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+        
+        <!-- Left: Value Proposition -->
+        <div class="space-y-8 lg:col-span-5 text-left">
+
+
+          <div class="space-y-4">
+            <h2 class="text-3xl font-semibold tracking-tight text-zinc-100 sm:text-4xl font-heading">
+              Build fundamentals by doing, not watching.
+            </h2>
+
+          </div>
+
+          <div class="space-y-5">
+            <div class="flex items-start gap-3.5">
+              <div class="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                </svg>
+              </div>
+              <div>
+                <h3 class="text-sm font-medium text-zinc-200">Interactive Side-by-Side Labs</h3>
+
+              </div>
+            </div>
+
+            <div class="flex items-start gap-3.5">
+              <div class="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                </svg>
+              </div>
+              <div>
+                <h3 class="text-sm font-medium text-zinc-200">Guided Practical Tasks</h3>
+
+              </div>
+            </div>
+
+            <div class="flex items-start gap-3.5">
+              <div class="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                </svg>
+              </div>
+              <div>
+                <h3 class="text-sm font-medium text-zinc-200">Instant Answer Verification</h3>
+
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Clean, Un-squished Window Mockup -->
+        <div class="lg:col-span-7">
+          <div class="relative rounded-xl border border-white/[0.08] bg-[#0c0d12] p-1.5 shadow-2xl ring-1 ring-white/[0.05]">
+            <!-- Native Aspect Ratio Container -->
+            <div class="relative aspect-[16/10] w-full overflow-hidden rounded-lg bg-[#090a0f]">
+              <img
+                src="assets/lab-session.png"
+                alt="LabOps Break/Fix Lab Session"
+                class="h-full w-full object-cover object-left-top"
+                loading="lazy"
+              />
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Curriculum Tracks
+    <section id="curriculum" class="py-20 px-6 border-t border-borderDim">
+      <div class="max-w-6xl mx-auto space-y-10">
+        
+        <div class="max-w-2xl">
+          <h2 class="text-2xl sm:text-3xl font-heading font-bold text-white tracking-tight">
+            Curriculum Tracks
+          </h2>
+          <p class="text-sm text-slate-400 mt-2">
+            Structured step-by-step labs from basics to production workflows.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          
+          <div class="p-6 rounded-xl border border-borderDim bg-panel space-y-4">
+            <div class="flex items-center justify-between text-xs font-mono text-slate-400">
+              <span>TRACK 1</span>
+              <span class="text-blue-400">5 Modules</span>
+            </div>
+            <h3 class="text-lg font-heading font-bold text-white">Git Fundamentals</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Repository initialization, commit hygiene, interactive staging (<code class="text-slate-300">git add -p</code>), recovery via <code class="text-slate-300">git restore</code>, and remote tracking.
+            </p>
+          </div>
+
+          <div class="p-6 rounded-xl border border-borderDim bg-panel space-y-4">
+            <div class="flex items-center justify-between text-xs font-mono text-slate-400">
+              <span>TRACK 2</span>
+              <span class="text-blue-400">Under Active Dev</span>
+            </div>
+            <h3 class="text-lg font-heading font-bold text-white">Docker Mastery</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Container lifecycles, custom image authoring, multi-stage optimization, volumes, and isolated bridge networking.
+            </p>
+          </div>
+
+          <div class="p-6 rounded-xl border border-borderDim bg-panel space-y-4">
+            <div class="flex items-center justify-between text-xs font-mono text-slate-400">
+              <span>TRACK 3</span>
+              <span class="text-blue-400">Planned</span>
+            </div>
+            <h3 class="text-lg font-heading font-bold text-white">Linux Systems &amp; Ops</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+              Process inspection, user permissions, systemd service units, networking diagnosis, and shell automation.
+            </p>
+          </div>
+
+        </div>
+
+      </div>
+    </section> -->
+
+    <!-- Download / Quickstart Section -->
+    <section id="download" class="py-24 px-6 border-t border-borderDim bg-[#090a0f]">
+      <div class="max-w-3xl mx-auto text-center space-y-8">
+
+        <div class="space-y-3">
+          <h2 class="text-3xl sm:text-4xl font-heading font-bold text-white tracking-tight">
+            Get the LabOps CLI
+          </h2>
+          <p class="text-sm text-slate-400">
+            Download the standalone binary for your platform!
+          </p>
+        </div>
+
+        <!-- Platform Toggle (3 Options) -->
+        <div class="inline-flex flex-wrap items-center justify-center p-1 rounded-xl bg-white/[0.05] border border-borderDim gap-1">
+          <button 
+            id="tab-windows" 
+            type="button"
+            onclick="switchPlatform('windows')"
+            class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-mono font-medium transition bg-blue-600 text-white shadow-sm"
+          >
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-13.051-1.901"/></svg>
+            Windows (x64)
+          </button>
+          <button 
+            id="tab-linux" 
+            type="button"
+            onclick="switchPlatform('linux')"
+            class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-mono font-medium transition text-slate-400 hover:text-white"
+          >
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12.004 0C5.373 0 0 5.373 0 12c0 5.302 3.438 9.8 8.207 11.387.6.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23A11.509 11.509 0 0112 5.803c1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576C20.566 21.797 24 17.3 24 12c0-6.627-5.373-12-12-12z"/></svg>
+            Linux (curl)
+          </button>
+          <button 
+            id="tab-linux-tar" 
+            type="button"
+            onclick="switchPlatform('linux-tar')"
+            class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-mono font-medium transition text-slate-400 hover:text-white"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"/></svg>
+            Linux (.tar.gz)
+          </button>
+        </div>
+
+        <!-- Download Action & Terminal Target -->
+        <div class="space-y-4 max-w-2xl mx-auto">
+          <!-- Windows Card -->
+          <div id="panel-windows" class="space-y-4">
+            <a 
+              id="btn-win"
+              href="downloads/labops-windows-amd64.exe" 
+              download 
+              class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition shadow-lg shadow-blue-500/20"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              <span id="btn-win-label">Download labops-windows-amd64.exe</span>
+            </a>
+            
+            <div class="p-1.5 rounded-xl border border-white/[0.08] bg-[#0c0d12] shadow-2xl ring-1 ring-white/[0.05]">
+              <div class="flex items-center justify-between gap-3 px-4 py-3 rounded-lg bg-[#090a0f] border border-borderDim font-mono text-xs text-left">
+                <div class="flex items-center gap-2 overflow-x-auto text-slate-200 custom-scrollbar py-0.5">
+                  <span class="text-blue-400 font-semibold select-none">PS&gt;</span>
+                  <code id="cmd-win">.\labops-windows-amd64.exe start</code>
+                </div>
+                <button 
+                  type="button"
+                  onclick="copyCmd('cmd-win', this)"
+                  class="shrink-0 px-3 py-1.5 rounded-md border border-borderDim bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 text-xs font-mono transition"
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Linux Binary Card -->
+          <div id="panel-linux" class="space-y-4 hidden">
+            <div class="p-1.5 rounded-xl border border-white/[0.08] bg-[#0c0d12] shadow-2xl ring-1 ring-white/[0.05]">
+              <div class="flex items-center justify-between gap-3 px-4 py-3 rounded-lg bg-[#090a0f] border border-borderDim font-mono text-xs text-left">
+                <div class="flex items-center gap-2 overflow-x-auto text-slate-200 custom-scrollbar py-0.5">
+                  <span class="text-emerald-400 font-semibold select-none">$</span>
+                  <code id="cmd-linux">curl -fsSL https://d3rqfqpemi0u1s.cloudfront.net/install.sh | bash</code>
+                </div>
+                <button 
+                  type="button"
+                  onclick="copyCmd('cmd-linux', this)"
+                  class="shrink-0 px-3 py-1.5 rounded-md border border-borderDim bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 text-xs font-mono transition"
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-center gap-3 text-xs text-slate-400">
+              <span>Or download binary:</span>
+              <a 
+                id="btn-linux"
+                href="downloads/labops-linux-amd64" 
+                download 
+                class="text-blue-400 hover:text-blue-300 font-mono underline underline-offset-4 transition"
+              >
+                <span id="btn-linux-label">labops-linux-amd64</span>
+              </a>
+              <span>&bull;</span>
+              <a 
+                id="link-install-sh"
+                href="install.sh" 
+                target="_blank"
+                class="text-slate-400 hover:text-slate-300 font-mono underline underline-offset-4 transition"
+              >
+                view install.sh
+              </a>
+            </div>
+          </div>
+
+          <!-- Linux (.tar.gz) Card -->
+          <div id="panel-linux-tar" class="space-y-4 hidden">
+            <a 
+              id="btn-linux-tar"
+              href="downloads/labops-linux-amd64.tar.gz" 
+              download 
+              class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition shadow-lg shadow-blue-500/20"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              <span id="btn-linux-tar-label">Download labops-linux-amd64.tar.gz</span>
+            </a>
+
+            <div class="p-1.5 rounded-xl border border-white/[0.08] bg-[#0c0d12] shadow-2xl ring-1 ring-white/[0.05]">
+              <div class="flex items-center justify-between gap-3 px-4 py-3 rounded-lg bg-[#090a0f] border border-borderDim font-mono text-xs text-left">
+                <div class="flex items-center gap-2 overflow-x-auto text-slate-200 custom-scrollbar py-0.5">
+                  <span class="text-emerald-400 font-semibold select-none">$</span>
+                  <code id="cmd-linux-tar">tar -xzf labops-linux-amd64.tar.gz &amp;&amp; ./labops-linux-amd64 start</code>
+                </div>
+                <button 
+                  type="button"
+                  onclick="copyCmd('cmd-linux-tar', this)"
+                  class="shrink-0 px-3 py-1.5 rounded-md border border-borderDim bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 text-xs font-mono transition"
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Muted Release Metadata Trigger (Pattern 1) -->
+        <div id="release-meta" class="pt-1 flex items-center justify-center gap-2.5 text-xs font-mono text-zinc-500">
+          <span id="meta-ver">v1.0.4</span>
+          <span>&bull;</span>
+          <a id="meta-sha" href="downloads/SHA256SUMS.txt" target="_blank" class="hover:text-zinc-300 transition">SHA256</a>
+          <span>&bull;</span>
+          <span id="meta-toggle-wrapper">
+            <button 
+              id="meta-channel-btn"
+              type="button" 
+              onclick="toggleChannel()" 
+              class="hover:text-zinc-300 transition underline underline-offset-4 cursor-pointer"
+            >
+              Switch to beta &rarr;
+            </button>
+          </span>
+        </div>
+
+        <!-- CLI Reference Toggle Button -->
+        <div id="cli-ref" class="pt-4">
+          <button 
+            id="toggle-cli-ref-btn"
+            type="button" 
+            onclick="toggleCliRef()"
+            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] text-slate-300 font-mono text-xs font-medium transition cursor-pointer select-none"
+          >
+            <span>&gt;_</span>
+            <span id="cli-ref-btn-label">CLI Command Reference</span>
+            <svg id="cli-ref-chevron" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Expandable CLI Reference Container -->
+        <div id="cli-ref-panel" class="hidden text-left space-y-6 pt-4 max-w-3xl mx-auto transition-all duration-300">
+          
+          <!-- Windows WSL2 Note -->
+          <div id="wsl-note" class="px-3.5 py-2.5 rounded-lg border border-borderDim bg-white/[0.02] text-xs font-mono text-slate-400 flex items-center justify-between gap-3 flex-wrap">
+            <span>Windows note: LabOps relies on virtualization, so make sure you have WSL2 installed.</span>
+            <a 
+              href="https://learn.microsoft.com/en-us/windows/wsl/" 
+              target="_blank" 
+              rel="noreferrer" 
+              class="text-blue-400 hover:text-white transition underline underline-offset-4 shrink-0"
+            >
+              WSL2 setup &rarr;
+            </a>
+          </div>
+
+          <!-- CLI Subcommands Table -->
+          <div class="rounded-xl border border-borderDim bg-[#0c0d12] overflow-hidden shadow-2xl">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr class="border-b border-borderDim bg-white/[0.03] text-slate-400 font-mono">
+                    <th class="py-3 px-4 font-semibold sm:w-48">Command</th>
+                    <th class="py-3 px-4 font-semibold">Description</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-borderDim text-slate-300">
+                  <tr class="hover:bg-white/[0.02] transition">
+                    <td class="py-3 px-4 font-mono font-semibold text-emerald-400 whitespace-nowrap">
+                      labops doctor
+                    </td>
+                    <td class="py-3 px-4 leading-relaxed text-slate-300">
+                      Checks if your computer is ready to run LabOps.
+                    </td>
+                  </tr>
+
+                  <tr class="hover:bg-white/[0.02] transition">
+                    <td class="py-3 px-4 font-mono font-semibold text-blue-400 whitespace-nowrap">
+                      labops start
+                    </td>
+                    <td class="py-3 px-4 leading-relaxed text-slate-300">
+                      Starts your learning workspace and opens it in your browser.
+                    </td>
+                  </tr>
+
+                  <tr class="hover:bg-white/[0.02] transition">
+                    <td class="py-3 px-4 font-mono font-semibold text-slate-200 whitespace-nowrap">
+                      labops stop
+                    </td>
+                    <td class="py-3 px-4 leading-relaxed text-slate-300">
+                      Stops your workspace and frees up system resources.
+                    </td>
+                  </tr>
+
+                  <tr class="hover:bg-white/[0.02] transition">
+                    <td class="py-3 px-4 font-mono font-semibold text-slate-200 whitespace-nowrap">
+                      labops restart
+                    </td>
+                    <td class="py-3 px-4 leading-relaxed text-slate-300">
+                      Restarts all workspace services if something gets stuck.
+                    </td>
+                  </tr>
+
+                  <tr class="hover:bg-white/[0.02] transition">
+                    <td class="py-3 px-4 font-mono font-semibold text-slate-200 whitespace-nowrap">
+                      labops status
+                    </td>
+                    <td class="py-3 px-4 leading-relaxed text-slate-300">
+                      Checks if your workspace is currently running.
+                    </td>
+                  </tr>
+
+                  <tr class="hover:bg-white/[0.02] transition">
+                    <td class="py-3 px-4 font-mono font-semibold text-purple-400 whitespace-nowrap">
+                      labops update
+                    </td>
+                    <td class="py-3 px-4 leading-relaxed text-slate-300">
+                      Downloads the latest courses and lab materials.
+                    </td>
+                  </tr>
+
+                  <tr class="hover:bg-white/[0.02] transition">
+                    <td class="py-3 px-4 font-mono font-semibold text-slate-200 whitespace-nowrap">
+                      labops logs
+                    </td>
+                    <td class="py-3 px-4 leading-relaxed text-slate-300">
+                      Shows troubleshooting logs if something goes wrong.
+                    </td>
+                  </tr>
+
+                  <tr class="hover:bg-white/[0.02] transition">
+                    <td class="py-3 px-4 font-mono font-semibold text-slate-200 whitespace-nowrap">
+                      labops version
+                    </td>
+                    <td class="py-3 px-4 leading-relaxed text-slate-300">
+                      Shows the installed version of LabOps.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Quick Workflow Tips -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left font-mono text-xs">
+            <div class="p-3 rounded-lg border border-borderDim bg-[#090a0f]">
+              <span class="text-slate-500 block text-[10px]">STEP 1</span>
+              <span class="text-emerald-400 font-semibold">labops doctor</span>
+              <p class="text-slate-400 text-[11px] mt-1 font-sans">Verify virtualization &amp; requirements.</p>
+            </div>
+            <div class="p-3 rounded-lg border border-borderDim bg-[#090a0f]">
+              <span class="text-slate-500 block text-[10px]">STEP 2</span>
+              <span class="text-blue-400 font-semibold">labops start</span>
+              <p class="text-slate-400 text-[11px] mt-1 font-sans">Launches environment in browser.</p>
+            </div>
+            <div class="p-3 rounded-lg border border-borderDim bg-[#090a0f]">
+              <span class="text-slate-500 block text-[10px]">STEP 3</span>
+              <span class="text-purple-400 font-semibold">labops stop</span>
+              <p class="text-slate-400 text-[11px] mt-1 font-sans">Cleanly halt when session ends.</p>
+            </div>
+          </div>
+
+        </div>
+
+        <script>
+          let isBeta = false;
+
+          function setChannel(beta) {
+            isBeta = beta;
+            const btnWin = document.getElementById('btn-win');
+            const btnWinLabel = document.getElementById('btn-win-label');
+            const btnLinux = document.getElementById('btn-linux');
+            const btnLinuxLabel = document.getElementById('btn-linux-label');
+            const btnLinuxTar = document.getElementById('btn-linux-tar');
+            const btnLinuxTarLabel = document.getElementById('btn-linux-tar-label');
+            const metaVer = document.getElementById('meta-ver');
+            const metaSha = document.getElementById('meta-sha');
+            const metaWrapper = document.getElementById('meta-toggle-wrapper');
+
+            if (isBeta) {
+              if (btnWin) {
+                btnWin.href = 'downloads/beta/labops-windows-amd64.exe';
+                btnWinLabel.innerText = 'Download labops-windows-amd64 (Beta)';
+              }
+              if (btnLinux) {
+                btnLinux.href = 'downloads/beta/labops-linux-amd64';
+                btnLinuxLabel.innerText = 'Download labops-linux-amd64 (Beta)';
+              }
+              if (btnLinuxTar) {
+                btnLinuxTar.href = 'downloads/beta/labops-linux-amd64.tar.gz';
+                btnLinuxTarLabel.innerText = 'Download labops-linux-amd64.tar.gz (Beta)';
+              }
+              if (metaVer) {
+                metaVer.innerText = 'v1.1.0-beta.2';
+                metaVer.className = 'text-amber-400/90 font-mono';
+              }
+              if (metaSha) {
+                metaSha.href = 'downloads/beta/SHA256SUMS.txt';
+              }
+              if (metaWrapper) {
+                metaWrapper.innerHTML = '<a href="beta/index.html" class="hover:text-zinc-300 transition underline underline-offset-4">Beta Playground</a> &bull; <button type="button" onclick="setChannel(false)" class="hover:text-zinc-300 transition underline underline-offset-4 cursor-pointer">&larr; Standard release</button>';
+              }
+              history.replaceState(null, '', '#beta');
+            } else {
+              if (btnWin) {
+                btnWin.href = 'downloads/labops-windows-amd64.exe';
+                btnWinLabel.innerText = 'Download labops-windows-amd64.exe';
+              }
+              if (btnLinux) {
+                btnLinux.href = 'downloads/labops-linux-amd64';
+                btnLinuxLabel.innerText = 'Download labops-linux-amd64';
+              }
+              if (btnLinuxTar) {
+                btnLinuxTar.href = 'downloads/labops-linux-amd64.tar.gz';
+                btnLinuxTarLabel.innerText = 'Download labops-linux-amd64.tar.gz';
+              }
+              if (metaVer) {
+                metaVer.innerText = 'v1.0.4';
+                metaVer.className = 'text-zinc-500 font-mono';
+              }
+              if (metaSha) {
+                metaSha.href = 'downloads/SHA256SUMS.txt';
+              }
+              if (metaWrapper) {
+                metaWrapper.innerHTML = '<button type="button" onclick="setChannel(true)" class="hover:text-zinc-300 transition underline underline-offset-4 cursor-pointer">Switch to beta &rarr;</button>';
+              }
+              if (window.location.hash === '#beta') {
+                history.replaceState(null, '', window.location.pathname + window.location.search);
+              }
+            }
+            updateLinuxCmd();
+          }
+
+          function toggleChannel() {
+            setChannel(!isBeta);
+          }
+
+          function updateLinuxCmd() {
+            const cmdLinux = document.getElementById('cmd-linux');
+            if (!cmdLinux) return;
+
+            let baseUrl = window.location.origin.startsWith('http')
+              ? window.location.origin + window.location.pathname.replace(/\/[^/]*$/, '')
+              : 'https://d3rqfqpemi0u1s.cloudfront.net';
+
+            baseUrl = baseUrl.replace(/\/+$/, '');
+            if (isBeta && !baseUrl.endsWith('/beta')) {
+              baseUrl += '/beta';
+            }
+
+            cmdLinux.innerText = `curl -fsSL ${baseUrl}/install.sh | bash`;
+
+            const linkInstall = document.getElementById('link-install-sh');
+            if (linkInstall) {
+              linkInstall.href = `${baseUrl}/install.sh`;
+            }
+          }
+
+          window.addEventListener('DOMContentLoaded', () => {
+            if (window.location.hash === '#beta') {
+              setChannel(true);
+            } else {
+              updateLinuxCmd();
+            }
+          });
+
+          function switchPlatform(os) {
+            const winTab = document.getElementById('tab-windows');
+            const linTab = document.getElementById('tab-linux');
+            const tarTab = document.getElementById('tab-linux-tar');
+            const winPanel = document.getElementById('panel-windows');
+            const linPanel = document.getElementById('panel-linux');
+            const tarPanel = document.getElementById('panel-linux-tar');
+            const wslNote = document.getElementById('wsl-note');
+
+            const activeClass = 'flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-mono font-medium transition bg-blue-600 text-white shadow-sm';
+            const inactiveClass = 'flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-mono font-medium transition text-slate-400 hover:text-white';
+
+            winTab.className = os === 'windows' ? activeClass : inactiveClass;
+            linTab.className = os === 'linux' ? activeClass : inactiveClass;
+            tarTab.className = os === 'linux-tar' ? activeClass : inactiveClass;
+
+            winPanel.classList.toggle('hidden', os !== 'windows');
+            linPanel.classList.toggle('hidden', os !== 'linux');
+            tarPanel.classList.toggle('hidden', os !== 'linux-tar');
+
+            if (wslNote) {
+              wslNote.classList.toggle('hidden', os !== 'windows');
+            }
+
+            if (os === 'linux') {
+              updateLinuxCmd();
+            }
+          }
+
+          function toggleCliRef() {
+            const panel = document.getElementById('cli-ref-panel');
+            const chevron = document.getElementById('cli-ref-chevron');
+            const label = document.getElementById('cli-ref-btn-label');
+            const isHidden = panel.classList.contains('hidden');
+
+            if (isHidden) {
+              panel.classList.remove('hidden');
+              chevron.classList.add('rotate-180');
+              label.innerText = 'Hide CLI Command Reference';
+            } else {
+              panel.classList.add('hidden');
+              chevron.classList.remove('rotate-180');
+              label.innerText = 'CLI Command Reference';
+            }
+          }
+
+          function openCliRef() {
+            const panel = document.getElementById('cli-ref-panel');
+            const chevron = document.getElementById('cli-ref-chevron');
+            const label = document.getElementById('cli-ref-btn-label');
+            panel.classList.remove('hidden');
+            chevron.classList.add('rotate-180');
+            label.innerText = 'Hide CLI Command Reference';
+            setTimeout(() => {
+              panel.scrollIntoView({ behavior: 'smooth' });
+            }, 50);
+          }
+
+          function copyCmd(elementId, btn) {
+            const el = document.getElementById(elementId);
+            if (el) {
+              navigator.clipboard.writeText(el.innerText);
+              const originalText = btn.innerText;
+              btn.innerText = 'Copied!';
+              setTimeout(() => { btn.innerText = originalText; }, 2000);
+            }
+          }
+        </script>
+
+        <!-- Outlinked Prerequisites & Source -->
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-5 text-xs font-mono text-slate-500 pt-2">
+          <a 
+            href="https://github.com/vmalani27/SGP-V" 
+            target="_blank" 
+            rel="noreferrer" 
+            class="text-slate-400 hover:text-blue-400 transition-colors underline underline-offset-4"
+          >
+            GitHub repository &rarr;
+          </a>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-borderDim py-8 px-6 text-xs text-slate-500 bg-[#090a0f]">
+    <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="flex items-center gap-2">
+                <span>&bull;</span>
+        <span class="font-heading font-semibold text-slate-300">LabOps</span>
+      </div>
+      <div class="font-heading font-semibold text-slate-300">
+        Built with ❤️ by Vansh Malani.
+      </div>
+    </div>
+  </footer>
+
+</body>
+</html>

@@ -1,0 +1,33 @@
+# LabOps now serves the embedded UI, APIs, WebSocket terminal, and /git/* proxy natively via `labops start` on :3000.
+# Only git-server remains as a companion container in Docker Compose.
+services:
+  git-server:
+    image: ${ECR_BASE_REGISTRY:-public.ecr.aws/i9t1l0m7/labops-git-server}:latest
+    pull_policy: missing
+    container_name: labops-git-server
+    restart: unless-stopped
+    command: >-
+      sh -c "(/bin/sh -c 'until su-exec git gitea admin user list >/dev/null 2>&1; do sleep 2; done; su-exec git gitea admin user create --username student --password password123 --email student@example.local --admin || true') & exec /usr/bin/entrypoint"
+    environment:
+      - USER_UID=1000
+      - USER_GID=1000
+      - GITEA__database__DB_TYPE=sqlite3
+      - GITEA__database__PATH=/data/gitea/gitea.db
+      - GITEA__security__INSTALL_LOCK=true
+      - GITEA__security__SECRET_KEY=labops-secret-gitea-key-prod-random
+      - GITEA__server__DOMAIN=localhost
+      - GITEA__server__HTTP_PORT=3000
+      - GITEA__server__ROOT_URL=http://localhost:3000/git/
+      - GITEA__server__DISABLE_SSH=true
+      - GITEA__server__LFS_START_SERVER=false
+      - GITEA__service__DISABLE_REGISTRATION=false
+      - GITEA__service__REQUIRE_SIGNIN_VIEW=false
+      - GITEA__service__ENABLE_CAPTCHA=false
+      - GITEA__repository__ENABLE_PUSH_CREATE_USER=true
+      - GITEA__repository__DEFAULT_PRIVATE=public
+    volumes:
+      - ${LABOPS_USER_DATA_DIR:-~/.labops}/git-data:/data
+    expose:
+      - "3000"
+    ports:
+      - "3001:3000"

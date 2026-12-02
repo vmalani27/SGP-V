@@ -1,0 +1,544 @@
+name: publish-dev-preview
+
+on:
+  push:
+    branches:
+      - 'feature/**'
+      - 'feature-*'
+      - 'fix/**'
+      - 'fix-*'
+      - 'preview/**'
+      - 'preview-*'
+    paths-ignore:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - '.github/workflows/docs.yml'
+      - '*.md'
+      - '.gitignore'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Branch name to publish preview for (defaults to current branch)'
+        required: false
+        type: string
+        default: ''
+      force_build_all:
+        description: 'Force build and push all images'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: dev-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+  AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+  ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
+  CDN_URL: ${{ vars.CDN_URL }}
+  S3_BUCKET: ${{ secrets.S3_BUCKET }}
+  CLOUDFRONT_DIST_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}
+  DYNAMODB_REGION: ${{ vars.DYNAMODB_REGION }}
+  DYNAMODB_TABLE_BASE_IMAGES: ${{ vars.DYNAMODB_TABLE_BASE_IMAGES }}
+  DYNAMODB_TABLE_APPS: ${{ vars.DYNAMODB_TABLE_APPS }}
+  DYNAMODB_TABLE_LABS: ${{ vars.DYNAMODB_TABLE_LABS }}
+
+jobs:
+  # ── RESOLVE BRANCH SLUG & DETECT CHANGES ───────────────────────
+  setup-slug:
+    name: Resolve Branch Slug & Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      slug: ${{ steps.slug.outputs.slug }}
+      branch: ${{ steps.slug.outputs.branch }}
+      workflow: ${{ steps.filter.outputs.workflow }}
+      lab_ubuntu: ${{ steps.filter.outputs.lab_ubuntu }}
+      lab_centos: ${{ steps.filter.outputs.lab_centos }}
+      lab_docker: ${{ steps.filter.outputs.lab_docker }}
+      lab_docker_fundamentals: ${{ steps.filter.outputs.lab_docker_fundamentals }}
+      lab_docker_build: ${{ steps.filter.outputs.lab_docker_build }}
+      lab_git_fundamentals: ${{ steps.filter.outputs.lab_git_fundamentals }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute Branch Slug
+        id: slug
+        run: |
+          RAW_BRANCH="${{ github.event.inputs.branch || github.ref_name }}"
+          SLUG=$(echo "${RAW_BRANCH}" | tr '/' '-' | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g' | cut -c1-40)
+          echo "branch=${RAW_BRANCH}" >> $GITHUB_OUTPUT
+          echo "slug=${SLUG}" >> $GITHUB_OUTPUT
+          echo "Branch: ${RAW_BRANCH} -> Slug: ${SLUG}"
+
+      - name: Detect Changed Paths
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          base: ${{ github.event_name == 'workflow_dispatch' && 'dev' || '' }}
+          filters: |
+            workflow:
+              - '.github/workflows/publish-dev-preview.yml'
+              - 'scripts/manage_image_registry.py'
+            lab_ubuntu:
+              - 'lab-images/Dockerfile.ubuntu'
+            lab_centos:
+              - 'lab-images/Dockerfile.centos'
+            lab_docker:
+              - 'lab-images/Dockerfile.docker'
+            lab_docker_fundamentals:
+              - 'lab-images/Dockerfile.docker-fundamentals'
+            lab_docker_build:
+              - 'lab-images/Dockerfile.docker-build'
+            lab_git_fundamentals:
+              - 'lab-images/Dockerfile.git-fundamentals'
+
+  # ── 1. BUILD & PACK CURRICULUM CONTENT ───────────────────────────
+  build-content:
+    name: Build Preview Content
+    needs: setup-slug
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Dependencies
+        run: pip install pyyaml
+
+      - name: Validate Curriculum Content
+        run: python scripts/validate_content.py content-v2/
+
+      - name: Generate Content Manifest & Tarball
+        run: python scripts/generate_manifest.py content-v2/ out/
+
+      - name: Upload Content Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-content-out
+          path: out/
+          retention-days: 1
+
+  # ── 2. BUILD & PUSH OCI IMAGES FOR BRANCH PREVIEW ────────────────
+  build-images:
+    name: Build & Push OCI Images (Preview)
+    needs: setup-slug
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+      AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
+      CDN_URL: ${{ vars.CDN_URL }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      CLOUDFRONT_DIST_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install DynamoDB Client
+        run: pip install boto3
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.ECR_AUTH_REGION }}
+
+      - name: Log in to Amazon ECR Public
+        uses: aws-actions/amazon-ecr-login@v2
+        with:
+          registry-type: public
+
+      - name: Build & Push Images
+        id: docker-build
+        run: |
+          REG="${{ env.ECR_PUBLIC_REGISTRY }}"
+          SLUG="${{ needs.setup-slug.outputs.slug }}"
+          SHA_TAG="${SLUG}-${GITHUB_SHA::7}"
+          FORCE="${{ github.event.inputs.force_build_all == 'true' }}"
+
+          build_and_push_lab() {
+            local base_image="$1"
+            local dockerfile="$2"
+            local tag1="$3"
+            local tag2="$4"
+            docker build --platform linux/amd64 \
+              --build-arg "BASE_IMAGE=${base_image}" \
+              -t "${tag1}" -t "${tag2}" \
+              -f "${dockerfile}" ./lab-images
+            for tag in "${tag1}" "${tag2}"; do
+              for attempt in 1 2 3; do
+                if docker push "${tag}"; then
+                  break
+                fi
+                if [ "${attempt}" -eq 3 ]; then
+                  return 1
+                fi
+                echo "Retrying docker push ${tag} (attempt $((attempt + 1))/3)..."
+                sleep 5
+              done
+            done
+          }
+
+          echo "Checking DynamoDB state for branch slug: ${SLUG}..."
+          python scripts/manage_image_registry.py check-missing --slug "${SLUG}" > missing.json
+          cat missing.json
+
+          NEED_UBUNTU=$(jq -r '."labops-ubuntu"' missing.json)
+          NEED_CENTOS=$(jq -r '."labops-centos"' missing.json)
+          NEED_DOCKER=$(jq -r '."labops-docker"' missing.json)
+          NEED_FUND=$(jq -r '."labops-docker-fundamentals"' missing.json)
+          NEED_BUILD=$(jq -r '."labops-docker-build"' missing.json)
+          NEED_GIT=$(jq -r '."labops-git-fundamentals"' missing.json)
+
+          # Base Ubuntu Lab
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_UBUNTU}" = "false" ]; then
+            echo "==> Building labops-ubuntu..."
+            build_and_push_lab "${REG}/labops-ubuntu:22.04" ./lab-images/Dockerfile.ubuntu "${REG}/labops-ubuntu:${SLUG}" "${REG}/labops-ubuntu:preview-${SLUG}"
+            UBUNTU_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ubuntu:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-ubuntu \
+              --remote "${REG}/labops-ubuntu:${SLUG}" --digest "${UBUNTU_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ubuntu:latest"
+          else
+            echo "==> Skipping labops-ubuntu: unchanged and registered in DynamoDB."
+          fi
+
+          # 5b. Base CentOS Lab
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_centos }}" = "true" ] || [ "${NEED_CENTOS}" = "false" ]; then
+            echo "==> Building labops-centos..."
+            build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/Dockerfile.centos "${REG}/labops-centos:${SLUG}" "${REG}/labops-centos:preview-${SLUG}"
+            CENTOS_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-centos:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-centos \
+              --remote "${REG}/labops-centos:${SLUG}" --digest "${CENTOS_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-centos:latest"
+          else
+            echo "==> Skipping labops-centos: unchanged and registered in DynamoDB."
+          fi
+
+          # 6. Docker (DinD) Lab
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_docker }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_DOCKER}" = "false" ]; then
+            echo "==> Building labops-docker..."
+            build_and_push_lab "${REG}/labops-ubuntu:${SLUG}" ./lab-images/Dockerfile.docker "${REG}/labops-docker:${SLUG}" "${REG}/labops-docker:preview-${SLUG}"
+            DOCKER_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-docker \
+              --remote "${REG}/labops-docker:${SLUG}" --digest "${DOCKER_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-docker:latest"
+          else
+            echo "==> Skipping labops-docker: unchanged and registered in DynamoDB."
+          fi
+
+          # 7. Docker Fundamentals Lab
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_docker_fundamentals }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_FUND}" = "false" ]; then
+            echo "==> Building labops-docker-fundamentals..."
+            build_and_push_lab "${REG}/labops-ubuntu:${SLUG}" ./lab-images/Dockerfile.docker-fundamentals "${REG}/labops-docker-fundamentals:${SLUG}" "${REG}/labops-docker-fundamentals:preview-${SLUG}"
+            FUND_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-fundamentals:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-docker-fundamentals \
+              --remote "${REG}/labops-docker-fundamentals:${SLUG}" --digest "${FUND_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-docker-fundamentals:latest"
+          else
+            echo "==> Skipping labops-docker-fundamentals: unchanged and registered in DynamoDB."
+          fi
+
+          # 8. Docker Build Lab
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_docker_build }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_docker }}" = "true" ] || [ "${NEED_BUILD}" = "false" ]; then
+            echo "==> Building labops-docker-build..."
+            build_and_push_lab "${REG}/labops-docker:${SLUG}" ./lab-images/Dockerfile.docker-build "${REG}/labops-docker-build:${SLUG}" "${REG}/labops-docker-build:preview-${SLUG}"
+            BUILD_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-build:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-docker-build \
+              --remote "${REG}/labops-docker-build:${SLUG}" --digest "${BUILD_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-docker-build:latest"
+          else
+            echo "==> Skipping labops-docker-build: unchanged and registered in DynamoDB."
+          fi
+
+          # 9. Git Fundamentals Lab
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_git_fundamentals }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_GIT}" = "false" ]; then
+            echo "==> Building labops-git-fundamentals..."
+            build_and_push_lab "${REG}/labops-ubuntu:${SLUG}" ./lab-images/Dockerfile.git-fundamentals "${REG}/labops-git-fundamentals:${SLUG}" "${REG}/labops-git-fundamentals:preview-${SLUG}"
+            GIT_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-git-fundamentals:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-git-fundamentals \
+              --remote "${REG}/labops-git-fundamentals:${SLUG}" --digest "${GIT_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-git-fundamentals:latest"
+          else
+            echo "==> Skipping labops-git-fundamentals: unchanged and registered in DynamoDB."
+          fi
+
+          echo "Exporting images.json from DynamoDB..."
+          GIT_SERVER_FLAG=""
+          if docker buildx imagetools inspect "${REG}/labops-git-server:latest" --raw > git-server-manifest.json 2>/dev/null && [ -s git-server-manifest.json ]; then
+            GIT_SERVER_DIGEST=$(sha256sum git-server-manifest.json | cut -d' ' -f1)
+            GIT_SERVER_FLAG="--git-server-digest sha256:${GIT_SERVER_DIGEST}"
+            rm -f git-server-manifest.json
+          fi
+          python scripts/manage_image_registry.py export-manifest --slug "${SLUG}" --output images.json ${GIT_SERVER_FLAG}
+          cat images.json
+
+      - name: Upload Images Metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-images-meta
+          path: images.json
+          retention-days: 1
+
+  # ── 3. PUBLISH PREVIEW MANIFEST & S3 CONTENT ─────────────────────
+  publish-preview:
+    name: Publish Preview Content to S3 Prefix
+    runs-on: ubuntu-latest
+    needs: [setup-slug, build-content, build-images]
+    environment: dev
+    env:
+      ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+      AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
+      CDN_URL: ${{ vars.CDN_URL }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      CLOUDFRONT_DIST_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download Content Output
+        uses: actions/download-artifact@v4
+        with:
+          name: preview-content-out
+          path: out/
+
+      - name: Download Images Metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: preview-images-meta
+          path: ./
+
+      - name: Generate Preview Release Manifest
+        run: |
+          SLUG="${{ needs.setup-slug.outputs.slug }}"
+          SHA_TAG="${SLUG}-${GITHUB_SHA::7}"
+          CLEAN_CDN=$(echo "${{ env.CDN_URL }}" | sed 's|/*$||')
+          PREVIEW_CDN="${CLEAN_CDN}/previews/${SLUG}"
+          python scripts/generate_release_manifest.py \
+            "${SHA_TAG}" \
+            "preview-${SLUG}" \
+            out/ \
+            images.json \
+            --cdn-url "${PREVIEW_CDN}"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.ECR_AUTH_REGION }}
+
+      - name: Upload Preview Assets to S3
+        run: |
+          SLUG="${{ needs.setup-slug.outputs.slug }}"
+          DEST="s3://${S3_BUCKET}/previews/${SLUG}"
+
+          echo "Uploading isolated preview bundle to ${DEST}..."
+
+          # Immutable content and release version manifest
+          aws s3 cp out/published/ "${DEST}/published/" --recursive --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp out/releases/ "${DEST}/releases/" --recursive --cache-control "public, max-age=60"
+
+          # Preview root pointers
+          aws s3 cp out/catalog.json "${DEST}/catalog.json" --cache-control "public, max-age=60"
+          aws s3 cp out/latest.json "${DEST}/latest.json" --cache-control "public, max-age=60"
+
+          # Landing page & assets
+          aws s3 cp landing/index.html "${DEST}/index.html" --content-type "text/html" --cache-control "public, max-age=300"
+          aws s3 cp landing/assets/ "${DEST}/assets/" --recursive --cache-control "public, max-age=86400"
+          if [ -f landing/install.sh ]; then
+            SLUG="${{ needs.setup-slug.outputs.slug }}"
+            CLEAN_CDN=$(echo "${{ env.CDN_URL }}" | sed 's|/*$||')
+            [ -z "$CLEAN_CDN" ] && CLEAN_CDN="https://d3rqfqpemi0u1s.cloudfront.net"
+            PREVIEW_BASE="${CLEAN_CDN}/previews/${SLUG}"
+            sed "s|__LABOPS_TARGET_BASE_URL__|${PREVIEW_BASE}|g" landing/install.sh > /tmp/install.sh
+            aws s3 cp /tmp/install.sh "${DEST}/install.sh" --content-type "text/x-shellscript" --cache-control "public, max-age=60"
+          fi
+
+      - name: Invalidate CloudFront Preview Cache
+        run: |
+          SLUG="${{ needs.setup-slug.outputs.slug }}"
+          if [ -n "$CLOUDFRONT_DIST_ID" ]; then
+            aws cloudfront create-invalidation \
+              --distribution-id "$CLOUDFRONT_DIST_ID" \
+              --paths "/previews/${SLUG}/*"
+          fi
+
+  # ── 4. BUILD EMBEDDED STATIC UI ───────────────────────────────────
+  build-ui:
+    name: Build Static UI (next-app/out)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: next-app/package-lock.json
+
+      - name: Build Next.js Static Export
+        working-directory: ./next-app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Upload Static UI Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-ui-dist
+          path: ./next-app/out/
+          retention-days: 1
+
+  # ── 5. CROSS-COMPILE PREVIEW CLI BINARIES ─────────────────────────
+  build-preview-cli:
+    name: Build Preview CLI Binaries
+    runs-on: ubuntu-latest
+    needs: [setup-slug, publish-preview, build-ui]
+    environment: dev
+    env:
+      ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+      ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
+      CDN_URL: ${{ vars.CDN_URL }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: amd64
+            binary: labops-linux-amd64
+          - os: windows
+            arch: amd64
+            binary: labops-windows-amd64.exe
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Embedded Static UI
+        uses: actions/download-artifact@v4
+        with:
+          name: preview-ui-dist
+          path: ./core/internal/ui/dist
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          check-latest: true
+
+      - name: Test & Vet Core (Linux runner)
+        if: matrix.os == 'linux'
+        working-directory: ./core
+        run: |
+          go test -count=1 ./...
+          go vet ./...
+
+      - name: Compile Binary
+        working-directory: ./core
+        env:
+          CGO_ENABLED: 0
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          CHANNEL: preview-${{ needs.setup-slug.outputs.slug }}
+          REGISTRY: ${{ env.ECR_PUBLIC_REGISTRY }}
+          CDN: ${{ env.CDN_URL }}/previews/${{ needs.setup-slug.outputs.slug }}
+        run: |
+          go build \
+            -ldflags="-s -w -X main.defaultChannel=${CHANNEL} -X main.defaultRegistry=${REGISTRY} -X main.defaultCDNURL=${CDN}" \
+            -trimpath \
+            -o "${{ matrix.binary }}" .
+
+      - name: Upload Binary Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-cli-${{ matrix.os }}-${{ matrix.arch }}
+          path: ./core/${{ matrix.binary }}
+
+  # ── 5. BUNDLE & PUBLISH CLI PREVIEW ──────────────────────────────
+  package-preview-bundle:
+    name: Publish Preview Downloads & Summary
+    runs-on: ubuntu-latest
+    needs: [setup-slug, build-preview-cli]
+    environment: dev
+    env:
+      ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+      AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
+      CDN_URL: ${{ vars.CDN_URL }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      CLOUDFRONT_DIST_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}
+    steps:
+      - name: Download All Binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: preview-cli-*
+          path: ./binaries
+          merge-multiple: true
+
+      - name: Generate Checksums & Archives
+        working-directory: ./binaries
+        run: |
+          chmod +x labops-linux-* 2>/dev/null || true
+          tar -czf labops-linux-amd64.tar.gz labops-linux-amd64
+          sha256sum labops-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.ECR_AUTH_REGION }}
+
+      - name: Upload Preview Binaries to S3
+        run: |
+          SLUG="${{ needs.setup-slug.outputs.slug }}"
+          DEST="s3://${S3_BUCKET}/previews/${SLUG}/downloads/"
+          aws s3 cp ./binaries/ "${DEST}" --recursive --cache-control "public, max-age=300"
+
+      - name: Publish Step Summary
+        run: |
+          SLUG="${{ needs.setup-slug.outputs.slug }}"
+          BRANCH="${{ needs.setup-slug.outputs.branch }}"
+          CLEAN_CDN=$(echo "${{ env.CDN_URL }}" | sed 's|/*$||')
+          PREVIEW_BASE="${CLEAN_CDN}/previews/${SLUG}"
+
+          echo "## 🚀 Dev Preview Deployed for \`${BRANCH}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "* **Branch Slug:** \`${SLUG}\`" >> $GITHUB_STEP_SUMMARY
+          echo "* **Preview Landing Page:** ${PREVIEW_BASE}/index.html" >> $GITHUB_STEP_SUMMARY
+          echo "* **Preview Catalog:** ${PREVIEW_BASE}/catalog.json" >> $GITHUB_STEP_SUMMARY
+          echo "* **Release Manifest:** ${PREVIEW_BASE}/releases/preview-${SLUG}.json" >> $GITHUB_STEP_SUMMARY
+          echo "* **Downloads:** ${PREVIEW_BASE}/downloads/" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 💻 Test Locally with Docker Compose:" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "CONTENT_PUBLIC_BASE_URL=${PREVIEW_BASE} \\" >> $GITHUB_STEP_SUMMARY
+          echo "IMAGE_TAG=${SLUG} \\" >> $GITHUB_STEP_SUMMARY
+          echo "docker compose up -d" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY

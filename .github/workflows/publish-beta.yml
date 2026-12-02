@@ -1,0 +1,506 @@
+name: publish-beta-release
+
+on:
+  push:
+    branches:
+      - dev
+  workflow_dispatch:
+    inputs:
+      force_build_all:
+        description: 'Force build and push all images'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: publish-beta-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+  AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+  ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
+  CDN_URL: ${{ vars.CDN_URL }}
+  S3_BUCKET: ${{ secrets.S3_BUCKET }}
+  CLOUDFRONT_DIST_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}
+  DYNAMODB_REGION: ${{ vars.DYNAMODB_REGION }}
+  DYNAMODB_TABLE_BASE_IMAGES: ${{ vars.DYNAMODB_TABLE_BASE_IMAGES }}
+  DYNAMODB_TABLE_APPS: ${{ vars.DYNAMODB_TABLE_APPS }}
+  DYNAMODB_TABLE_LABS: ${{ vars.DYNAMODB_TABLE_LABS }}
+
+jobs:
+  # ── DETECT CHANGES ──────────────────────────────────────────────
+  changes:
+    name: Detect Changed Components
+    runs-on: ubuntu-latest
+    outputs:
+      workflow: ${{ steps.filter.outputs.workflow }}
+      lab_ubuntu: ${{ steps.filter.outputs.lab_ubuntu }}
+      lab_centos: ${{ steps.filter.outputs.lab_centos }}
+      lab_docker: ${{ steps.filter.outputs.lab_docker }}
+      lab_docker_fundamentals: ${{ steps.filter.outputs.lab_docker_fundamentals }}
+      lab_docker_build: ${{ steps.filter.outputs.lab_docker_build }}
+      lab_git_fundamentals: ${{ steps.filter.outputs.lab_git_fundamentals }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect Changed Paths
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          base: ${{ github.event_name == 'workflow_dispatch' && 'master' || '' }}
+          filters: |
+            workflow:
+              - '.github/workflows/publish-beta.yml'
+              - 'scripts/manage_image_registry.py'
+            lab_ubuntu:
+              - 'lab-images/Dockerfile.ubuntu'
+            lab_centos:
+              - 'lab-images/Dockerfile.centos'
+            lab_docker:
+              - 'lab-images/Dockerfile.docker'
+            lab_docker_fundamentals:
+              - 'lab-images/Dockerfile.docker-fundamentals'
+            lab_docker_build:
+              - 'lab-images/Dockerfile.docker-build'
+            lab_git_fundamentals:
+              - 'lab-images/Dockerfile.git-fundamentals'
+
+  # ── 1. BUILD & PACK CURRICULUM CONTENT ───────────────────────────
+  build-content:
+    name: Build Curriculum Content & Catalog (Beta)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Dependencies
+        run: pip install pyyaml
+
+      - name: Validate Curriculum Content
+        run: python scripts/validate_content.py content-v2/
+
+      - name: Generate Content Manifest & Tarball
+        run: python scripts/generate_manifest.py content-v2/ out/
+
+      - name: Upload Content Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-content-out
+          path: out/
+          retention-days: 1
+
+  # ── 2. BUILD & PUSH OCI IMAGES FOR BETA ──────────────────────────
+  build-images:
+    name: Build & Push OCI Images to ECR (Beta)
+    needs: changes
+    runs-on: ubuntu-latest
+    environment: beta
+    env:
+      ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+      AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
+      CDN_URL: ${{ vars.CDN_URL }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      CLOUDFRONT_DIST_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}
+      DYNAMODB_REGION: ${{ vars.DYNAMODB_REGION }}
+      DYNAMODB_TABLE_BASE_IMAGES: ${{ vars.DYNAMODB_TABLE_BASE_IMAGES }}
+      DYNAMODB_TABLE_APPS: ${{ vars.DYNAMODB_TABLE_APPS }}
+      DYNAMODB_TABLE_LABS: ${{ vars.DYNAMODB_TABLE_LABS }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install DynamoDB Client
+        run: pip install boto3
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.ECR_AUTH_REGION }}
+
+      - name: Log in to Amazon ECR Public
+        uses: aws-actions/amazon-ecr-login@v2
+        with:
+          registry-type: public
+
+      - name: Build & Push All Services & Lab Images (Beta)
+        id: docker-build
+        run: |
+          REG="${{ env.ECR_PUBLIC_REGISTRY }}"
+          BETA_TAG="beta-${GITHUB_SHA::7}"
+          FORCE="${{ github.event.inputs.force_build_all == 'true' }}"
+
+          build_and_push_lab() {
+            local base_image="$1"
+            local dockerfile="$2"
+            local tag1="$3"
+            local tag2="$4"
+            docker build --platform linux/amd64 \
+              --build-arg "BASE_IMAGE=${base_image}" \
+              -t "${tag1}" -t "${tag2}" \
+              -f "${dockerfile}" ./lab-images
+            for tag in "${tag1}" "${tag2}"; do
+              for attempt in 1 2 3; do
+                if docker push "${tag}"; then
+                  break
+                fi
+                if [ "${attempt}" -eq 3 ]; then
+                  return 1
+                fi
+                echo "Retrying docker push ${tag} (attempt $((attempt + 1))/3)..."
+                sleep 5
+              done
+            done
+          }
+
+          echo "Checking DynamoDB state for Beta environment..."
+          python scripts/manage_image_registry.py check-missing > missing.json
+          cat missing.json
+
+          NEED_UBUNTU=$(jq -r '."labops-ubuntu"' missing.json)
+          NEED_CENTOS=$(jq -r '."labops-centos"' missing.json)
+          NEED_DOCKER=$(jq -r '."labops-docker"' missing.json)
+          NEED_FUND=$(jq -r '."labops-docker-fundamentals"' missing.json)
+          NEED_BUILD=$(jq -r '."labops-docker-build"' missing.json)
+          NEED_GIT=$(jq -r '."labops-git-fundamentals"' missing.json)
+
+          # Base Labs & Preloaded Labs
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_UBUNTU}" = "false" ]; then
+            echo "==> Building labops-ubuntu..."
+            build_and_push_lab "${REG}/labops-ubuntu:22.04" ./lab-images/Dockerfile.ubuntu "${REG}/labops-ubuntu:beta" "${REG}/labops-ubuntu:${BETA_TAG}"
+            UBUNTU_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ubuntu:beta" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-ubuntu \
+              --remote "${REG}/labops-ubuntu:${BETA_TAG}" --digest "${UBUNTU_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-ubuntu:latest"
+          else
+            echo "==> Skipping labops-ubuntu: unchanged and registered in DynamoDB."
+          fi
+
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_centos }}" = "true" ] || [ "${NEED_CENTOS}" = "false" ]; then
+            echo "==> Building labops-centos..."
+            build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/Dockerfile.centos "${REG}/labops-centos:beta" "${REG}/labops-centos:${BETA_TAG}"
+            CENTOS_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-centos:beta" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-centos \
+              --remote "${REG}/labops-centos:${BETA_TAG}" --digest "${CENTOS_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-centos:latest"
+          else
+            echo "==> Skipping labops-centos: unchanged and registered in DynamoDB."
+          fi
+
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_docker }}" = "true" ] || [ "${{ needs.changes.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_DOCKER}" = "false" ]; then
+            echo "==> Building labops-docker..."
+            build_and_push_lab "${REG}/labops-ubuntu:beta" ./lab-images/Dockerfile.docker "${REG}/labops-docker:beta" "${REG}/labops-docker:${BETA_TAG}"
+            DOCKER_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker:beta" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-docker \
+              --remote "${REG}/labops-docker:${BETA_TAG}" --digest "${DOCKER_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-docker:latest"
+          else
+            echo "==> Skipping labops-docker: unchanged and registered in DynamoDB."
+          fi
+
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_docker_fundamentals }}" = "true" ] || [ "${{ needs.changes.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_FUND}" = "false" ]; then
+            echo "==> Building labops-docker-fundamentals..."
+            build_and_push_lab "${REG}/labops-ubuntu:beta" ./lab-images/Dockerfile.docker-fundamentals "${REG}/labops-docker-fundamentals:beta" "${REG}/labops-docker-fundamentals:${BETA_TAG}"
+            FUND_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-fundamentals:beta" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-docker-fundamentals \
+              --remote "${REG}/labops-docker-fundamentals:${BETA_TAG}" --digest "${FUND_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-docker-fundamentals:latest"
+          else
+            echo "==> Skipping labops-docker-fundamentals: unchanged and registered in DynamoDB."
+          fi
+
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_docker_build }}" = "true" ] || [ "${{ needs.changes.outputs.lab_docker }}" = "true" ] || [ "${NEED_BUILD}" = "false" ]; then
+            echo "==> Building labops-docker-build..."
+            build_and_push_lab "${REG}/labops-docker:beta" ./lab-images/Dockerfile.docker-build "${REG}/labops-docker-build:beta" "${REG}/labops-docker-build:${BETA_TAG}"
+            BUILD_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-docker-build:beta" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-docker-build \
+              --remote "${REG}/labops-docker-build:${BETA_TAG}" --digest "${BUILD_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-docker-build:latest"
+          else
+            echo "==> Skipping labops-docker-build: unchanged and registered in DynamoDB."
+          fi
+
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.changes.outputs.lab_git_fundamentals }}" = "true" ] || [ "${{ needs.changes.outputs.lab_ubuntu }}" = "true" ] || [ "${NEED_GIT}" = "false" ]; then
+            echo "==> Building labops-git-fundamentals..."
+            build_and_push_lab "${REG}/labops-ubuntu:beta" ./lab-images/Dockerfile.git-fundamentals "${REG}/labops-git-fundamentals:beta" "${REG}/labops-git-fundamentals:${BETA_TAG}"
+            GIT_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-git-fundamentals:beta" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-git-fundamentals \
+              --remote "${REG}/labops-git-fundamentals:${BETA_TAG}" --digest "${GIT_DIGEST}" --commit "${GITHUB_SHA}" --alias "labops-git-fundamentals:latest"
+          else
+            echo "==> Skipping labops-git-fundamentals: unchanged and registered in DynamoDB."
+          fi
+
+          echo "Exporting images.json from DynamoDB..."
+          GIT_SERVER_FLAG=""
+          if docker buildx imagetools inspect "${REG}/labops-git-server:latest" --raw > git-server-manifest.json 2>/dev/null && [ -s git-server-manifest.json ]; then
+            GIT_SERVER_DIGEST=$(sha256sum git-server-manifest.json | cut -d' ' -f1)
+            GIT_SERVER_FLAG="--git-server-digest sha256:${GIT_SERVER_DIGEST}"
+            rm -f git-server-manifest.json
+          fi
+          python scripts/manage_image_registry.py export-manifest --output images.json ${GIT_SERVER_FLAG}
+          cat images.json
+
+      - name: Upload Images Metadata Map
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-images-meta
+          path: images.json
+          retention-days: 1
+
+  # ── 3. PUBLISH BETA RELEASE MANIFEST & CDN ────────────────────────
+  publish-release:
+    name: Publish Unified Beta Release Manifest & Content
+    runs-on: ubuntu-latest
+    needs: [build-content, build-images]
+    environment: beta
+    env:
+      ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+      AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
+      CDN_URL: ${{ vars.CDN_URL }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      CLOUDFRONT_DIST_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download Content Output
+        uses: actions/download-artifact@v4
+        with:
+          name: beta-content-out
+          path: out/
+
+      - name: Download Images Metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: beta-images-meta
+          path: ./
+
+      - name: Generate Unified Beta Release Manifest
+        run: |
+          BETA_TAG="beta-${GITHUB_SHA::7}"
+          python scripts/generate_release_manifest.py \
+            "${BETA_TAG}" \
+            "beta" \
+            out/ \
+            images.json \
+            --cdn-url "${{ env.CDN_URL }}"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.ECR_AUTH_REGION }}
+
+      - name: Upload Content & Manifests to S3 (Beta)
+        run: |
+          # 1. Immutable content & release version manifest
+          aws s3 cp out/published/ "s3://${S3_BUCKET}/published/" --recursive --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp out/releases/ "s3://${S3_BUCKET}/releases/" --recursive --cache-control "public, max-age=60, s-maxage=60"
+
+          # 2. Root pointers
+          aws s3 cp out/catalog.json "s3://${S3_BUCKET}/catalog.json" --cache-control "public, max-age=60, s-maxage=60"
+          aws s3 cp out/latest.json "s3://${S3_BUCKET}/latest.json" --cache-control "public, max-age=60, s-maxage=60"
+
+          # 3. Landing page & assets (Root for Beta CDN)
+          aws s3 cp landing/index.html "s3://${S3_BUCKET}/index.html" --content-type "text/html" --cache-control "public, max-age=300"
+          aws s3 cp landing/assets/ "s3://${S3_BUCKET}/assets/" --recursive --cache-control "public, max-age=86400"
+          if [ -f landing/install.sh ]; then
+            CLEAN_CDN=$(echo "${{ env.CDN_URL }}" | sed 's|/*$||')
+            [ -z "$CLEAN_CDN" ] && CLEAN_CDN="https://d3rqfqpemi0u1s.cloudfront.net"
+            sed "s|__LABOPS_TARGET_BASE_URL__|${CLEAN_CDN}|g" landing/install.sh > /tmp/install-root.sh
+            aws s3 cp /tmp/install-root.sh "s3://${S3_BUCKET}/install.sh" --content-type "text/x-shellscript" --cache-control "public, max-age=60"
+          fi
+
+          # 4. Also publish under /beta/ prefix for multi-channel Prod CDN routing
+          aws s3 cp landing/index.html "s3://${S3_BUCKET}/beta/index.html" --content-type "text/html" --cache-control "public, max-age=300"
+          aws s3 cp landing/assets/ "s3://${S3_BUCKET}/beta/assets/" --recursive --cache-control "public, max-age=86400"
+          if [ -f landing/install.sh ]; then
+            CLEAN_CDN=$(echo "${{ env.CDN_URL }}" | sed 's|/*$||')
+            [ -z "$CLEAN_CDN" ] && CLEAN_CDN="https://d3rqfqpemi0u1s.cloudfront.net"
+            sed "s|__LABOPS_TARGET_BASE_URL__|${CLEAN_CDN}/beta|g" landing/install.sh > /tmp/install-beta.sh
+            aws s3 cp /tmp/install-beta.sh "s3://${S3_BUCKET}/beta/install.sh" --content-type "text/x-shellscript" --cache-control "public, max-age=60"
+          fi
+
+      - name: Invalidate CloudFront Beta CDN Cache
+        run: |
+          if [ -n "$CLOUDFRONT_DIST_ID" ]; then
+            aws cloudfront create-invalidation \
+              --distribution-id "$CLOUDFRONT_DIST_ID" \
+              --paths "/releases/*" "/latest.json" "/catalog.json" "/" "/index.html" "/assets/*" "/beta/*" "/install.sh"
+          fi
+
+  # ── 4. BUILD EMBEDDED STATIC UI ───────────────────────────────────
+  build-ui:
+    name: Build Static UI (next-app/out)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: next-app/package-lock.json
+
+      - name: Build Next.js Static Export
+        working-directory: ./next-app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Upload Static UI Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-ui-dist
+          path: ./next-app/out/
+          retention-days: 1
+
+  # ── 5. CROSS-COMPILE LABOPS CLI (BETA) ────────────────────────────
+  build-beta-cli:
+    name: Build LabOps CLI (Beta)
+    runs-on: ubuntu-latest
+    needs: [publish-release, build-ui]
+    environment: beta
+    env:
+      ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+      ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
+      CDN_URL: ${{ vars.CDN_URL }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: amd64
+            binary: labops-linux-amd64
+          - os: windows
+            arch: amd64
+            binary: labops-windows-amd64.exe
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Download Embedded Static UI
+        uses: actions/download-artifact@v4
+        with:
+          name: beta-ui-dist
+          path: ./core/internal/ui/dist
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          check-latest: true
+
+      - name: Test & Vet Core (Linux runner)
+        if: matrix.os == 'linux'
+        working-directory: ./core
+        run: |
+          go test -count=1 ./...
+          go vet ./...
+
+      - name: Compile Binary
+        working-directory: ./core
+        env:
+          CGO_ENABLED: 0
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          CHANNEL: beta
+          REGISTRY: ${{ env.ECR_PUBLIC_REGISTRY }}
+          CDN: ${{ env.CDN_URL }}
+        run: |
+          go build \
+            -ldflags="-s -w -X main.defaultChannel=${CHANNEL} -X main.defaultRegistry=${REGISTRY} -X main.defaultCDNURL=${CDN}" \
+            -trimpath \
+            -o "${{ matrix.binary }}" .
+
+      - name: Upload Binary Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-beta-binary-${{ matrix.os }}-${{ matrix.arch }}
+          path: ./core/${{ matrix.binary }}
+
+  # ── 5. BUNDLE & PUBLISH CLI DOWNLOADS ────────────────────────────
+  package-bundle:
+    name: Package Beta Release Bundle & Checksums
+    runs-on: ubuntu-latest
+    needs: build-beta-cli
+    environment: beta
+    env:
+      ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
+      AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+      ECR_PUBLIC_REGISTRY: ${{ vars.ECR_PUBLIC_REGISTRY }}
+      CDN_URL: ${{ vars.CDN_URL }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      CLOUDFRONT_DIST_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}
+    steps:
+      - name: Download All Binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cli-beta-binary-*
+          path: ./binaries
+          merge-multiple: true
+
+      - name: Generate Checksums & Archives
+        working-directory: ./binaries
+        run: |
+          chmod +x labops-linux-* 2>/dev/null || true
+          tar -czf labops-linux-amd64.tar.gz labops-linux-amd64
+          sha256sum labops-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.ECR_AUTH_REGION }}
+
+      - name: Upload Binaries to S3 (Beta)
+        run: |
+          BETA_TAG="beta-${GITHUB_SHA::7}"
+          # 1. Active channel downloads (Root for Beta CDN)
+          aws s3 cp ./binaries/ "s3://${S3_BUCKET}/downloads/" --recursive --cache-control "public, max-age=300"
+          # 2. Multi-channel downloads for Prod CDN routing (/downloads/beta/*)
+          aws s3 cp ./binaries/ "s3://${S3_BUCKET}/downloads/beta/" --recursive --cache-control "public, max-age=300"
+          # 3. Immutable archived release downloads
+          aws s3 cp ./binaries/ "s3://${S3_BUCKET}/releases/${BETA_TAG}/downloads/" --recursive --cache-control "public, max-age=31536000, immutable"
+
+      - name: Invalidate CloudFront CDN Cache for Downloads
+        run: |
+          if [ -n "$CLOUDFRONT_DIST_ID" ]; then
+            aws cloudfront create-invalidation \
+              --distribution-id "$CLOUDFRONT_DIST_ID" \
+              --paths "/downloads/*" "/downloads/beta/*"
+          fi
+
+      - name: Summary
+        run: |
+          BETA_TAG="beta-${GITHUB_SHA::7}"
+          echo "## 🚀 Beta Release Published" >> $GITHUB_STEP_SUMMARY
+          echo "* **Immutable Release Tag:** \`${BETA_TAG}\`" >> $GITHUB_STEP_SUMMARY
+          echo "* **Beta CDN:** ${{ env.CDN_URL }}" >> $GITHUB_STEP_SUMMARY
+          echo "* **Manifest:** ${{ env.CDN_URL }}/releases/beta.json" >> $GITHUB_STEP_SUMMARY
+          echo "* **Downloads:** ${{ env.CDN_URL }}/downloads/" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Promote this release to production by merging into \`master\` or triggering \`promote-prod.yml\` with release tag \`${BETA_TAG}\`." >> $GITHUB_STEP_SUMMARY

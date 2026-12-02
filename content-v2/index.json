@@ -1,0 +1,23 @@
+{
+  "version": "2.0",
+  "courses": [
+    {
+      "id": "linux-fundamentals",
+      "title": "Linux Fundamentals",
+      "description": "Filesystem navigation, permissions, processes, systemd, CentOS packages, and networking.",
+      "level": "beginner"
+    },
+    {
+      "id": "git-fundamentals",
+      "title": "Git Fundamentals",
+      "description": "From your first commit to advanced branching strategies and CI/CD integration.",
+      "level": "beginner"
+    },
+    {
+      "id": "docker-mastery",
+      "title": "Docker Mastery",
+      "description": "Containers, multi-stage builds, Docker Compose, and production-ready deployments.",
+      "level": "beginner"
+    }
+  ]
+}

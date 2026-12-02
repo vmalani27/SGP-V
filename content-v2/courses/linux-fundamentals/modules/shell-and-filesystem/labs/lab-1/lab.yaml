@@ -1,0 +1,133 @@
+id: lab-1
+title: Exploring the Linux Filesystem
+difficulty: beginner
+estimated_time: 15
+tags:
+  - linux
+  - filesystem
+  - navigation
+environment: centos-basic
+
+objectives:
+  - Locate service configs, logs, and binaries across standard FHS directories
+  - Reveal hidden dotfiles with ls -la
+  - Create nested directories and copy files accurately
+
+setup:
+  - command: >-
+      rm -rf /etc/billing /var/log/billing /opt/billing-api /home/student/app /home/student/triage &&
+      mkdir -p /etc/billing /var/log/billing /opt/billing-api /home/student/app &&
+      printf '[service]\nport=8081\nworkers=4\n' > /etc/billing/billing.conf &&
+      printf '2026-11-29T01:12:04Z INFO billing-api started\n2026-11-29T01:15:22Z ERROR upstream-ledger timeout\n' > /var/log/billing/service.log &&
+      printf '#!/usr/bin/env bash\necho "billing-ctl v1.4"\n' > /usr/local/bin/billing-ctl &&
+      chmod 755 /usr/local/bin/billing-ctl &&
+      printf 'LEDGER_TOKEN=dev-only-token-99\n' > /home/student/app/.env.sample &&
+      printf 'print("billing worker")\n' > /opt/billing-api/worker.py &&
+      chown -R student:student /home/student/app
+
+tasks:
+  - id: fhs-purpose-check
+    summary: Identify where host-wide service configs live.
+    prompt: >-
+      Which standard Linux directory stores host-wide service configuration files
+      such as `billing.conf` and `os-release`?
+    type: multiple_choice
+    options:
+      - "/etc"
+      - "/usr/local/bin"
+      - "/var/log"
+      - "/tmp"
+    validation:
+      expected_answer: "/etc"
+    error_message: >-
+      That directory is not the standard location for host-wide configuration files.
+
+  - id: locate-billing-artifacts
+    summary: Record the full paths of the billing config and log files.
+    prompt: >-
+      Locate the billing service configuration file under `/etc` and its log file
+      under `/var/log`. Write both absolute paths (one per line, config first, log
+      second) to `~/triage/paths.txt`.
+    type: terminal_action
+    hints:
+      - "Use `find` under `/etc` and `/var/log` to locate files matching `*billing*` or `*.log`."
+      - "Ensure the parent directory `~/triage` exists before writing the file."
+    solution:
+      command: >-
+        mkdir -p ~/triage &&
+        printf '/etc/billing/billing.conf\n/var/log/billing/service.log\n' > ~/triage/paths.txt
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        p = os.path.expanduser('~/triage/paths.txt')
+        if not os.path.isfile(p):
+            print('Missing ~/triage/paths.txt')
+            sys.exit(0)
+        lines = [l.strip() for l in open(p).read().splitlines() if l.strip()]
+        if lines == ['/etc/billing/billing.conf', '/var/log/billing/service.log']:
+            print('RESULT_OK')
+        else:
+            print('Paths do not match expected config and log paths.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/triage/paths.txt is missing or does not list the exact absolute config and log paths in order.
+
+  - id: reveal-hidden-dotfile
+    summary: Inspect ~/app for a hidden environment template and copy it.
+    prompt: >-
+      Inside `~/app`, there is a hidden sample environment file. Copy it to
+      `~/triage/env.backup` as a regular visible file.
+    type: terminal_action
+    hints:
+      - "Files starting with `.` are hidden from plain `ls` output."
+    solution:
+      command: "mkdir -p ~/triage && cp ~/app/.env.sample ~/triage/env.backup"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        p = os.path.expanduser('~/triage/env.backup')
+        if not os.path.isfile(p):
+            print('Missing backup file')
+            sys.exit(0)
+        if 'LEDGER_TOKEN=dev-only-token-99' in open(p).read():
+            print('RESULT_OK')
+        else:
+            print('Backup file contents do not match.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/triage/env.backup does not exist or does not contain the hidden file contents from ~/app.
+
+  - id: stage-workspace-tree
+    summary: Create a nested deployment directory and copy billing.conf into it.
+    prompt: >-
+      Create the nested directory `~/triage/archive/config` and copy
+      `/etc/billing/billing.conf` into it while keeping the original file intact.
+    type: terminal_action
+    hints:
+      - "Use a single mkdir flag that creates missing parent directories automatically."
+    solution:
+      command: "mkdir -p ~/triage/archive/config && cp /etc/billing/billing.conf ~/triage/archive/config/billing.conf"
+    validation:
+      command: |-
+        python3 -c "
+        import os, sys
+        dst = os.path.expanduser('~/triage/archive/config/billing.conf')
+        src = '/etc/billing/billing.conf'
+        if os.path.isfile(src) and os.path.isfile(dst) and open(src).read() == open(dst).read():
+            print('RESULT_OK')
+        else:
+            print('Destination file missing or original modified.')
+        "
+      match_type: exact
+      expected_output: RESULT_OK
+    error_message: >-
+      ~/triage/archive/config/billing.conf is missing or does not match /etc/billing/billing.conf.
+
+completion:
+  required_tasks: all

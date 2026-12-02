@@ -1,0 +1,3 @@
+base_image: "labops-ubuntu:latest"
+apt_packages:
+  - git

@@ -1,0 +1,26 @@
+id: docker-mastery
+title: Docker Mastery
+description: Containers, multi-stage builds, Docker Compose, and production-ready deployments.
+level: beginner
+stage: Runtimes & Networks
+
+spec:
+  host: Ubuntu 22.04 LTS
+  runtime: Docker 27.x
+  scope: Beginners
+
+keyTakeaways:
+  - Write production-ready Dockerfiles
+  - Optimize container images with multi-stage builds
+  - Orchestrate applications with Docker Compose
+  - Manage container networking and persistent storage
+quickLinks:
+  - label: Docker CLI Cheat Sheet
+    href: https://docs.docker.com/get-started/docker_cheatsheet.pdf
+  - label: Course Source
+    href: https://github.com/vmalani27/SGP-V
+modules:
+  - docker-fundamentals
+  - building-images
+  - container-networking
+  - persistent-storage
