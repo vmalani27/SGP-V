@@ -24,7 +24,7 @@ jobs:
   promote:
     name: Promote Verified Beta Release to Production (Zero Rebuild)
     runs-on: ubuntu-latest
-    environment: prod
+    environment: production
     env:
       ECR_AUTH_REGION: ${{ vars.ECR_AUTH_REGION }}
       AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
