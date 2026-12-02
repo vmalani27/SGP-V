@@ -14,7 +14,8 @@
         "StringLike": {
           "token.actions.githubusercontent.com:sub": [
             "repo:vmalani27/SGP-V:ref:refs/heads/master",
-            "repo:vmalani27/SGP-V:environment:prod"
+            "repo:vmalani27/SGP-V:environment:prod",
+            "repo:vmalani27/SGP-V:environment:production"
           ]
         }
       }

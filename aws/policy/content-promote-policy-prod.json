@@ -15,7 +15,8 @@
       "Sid": "ReadBetaContentObjects",
       "Effect": "Allow",
       "Action": [
-        "s3:GetObject"
+        "s3:GetObject",
+        "s3:GetObjectTagging"
       ],
       "Resource": [
         "arn:aws:s3:::content-beta-586177432842-ap-south-1-an/*"
@@ -36,7 +37,8 @@
       "Effect": "Allow",
       "Action": [
         "s3:PutObject",
-        "s3:GetObject"
+        "s3:GetObject",
+        "s3:PutObjectTagging"
       ],
       "Resource": [
         "arn:aws:s3:::content-prod-586177432842-ap-south-1-an/*"
