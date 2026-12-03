@@ -24,10 +24,10 @@ from pathlib import Path
 
 
 def run_cmd(cmd: list[str], check: bool = True, capture: bool = True) -> subprocess.CompletedProcess:
-    print(f"[promote] Running: {' '.join(cmd)}")
+    print(f"[promote] Running: {' '.join(cmd)}", flush=True)
     result = subprocess.run(cmd, capture_output=capture, text=True)
     if check and result.returncode != 0:
-        print(f"[promote] Error running command: {result.stderr}", file=sys.stderr)
+        print(f"[promote] Error running command: {result.stderr}", file=sys.stderr, flush=True)
         sys.exit(result.returncode)
     return result
 
@@ -92,7 +92,7 @@ def main() -> int:
         else:
             manifest_s3_path = f"s3://{beta_bucket}/releases/beta.json"
 
-        print(f"[promote] Fetching beta release manifest from {manifest_s3_path}...")
+        print(f"[promote] Fetching beta release manifest from {manifest_s3_path}...", flush=True)
         res = run_cmd(["aws", "s3", "cp", manifest_s3_path, str(beta_manifest_file)], check=False)
         if res.returncode != 0:
             print(f"[promote] FAILED: Could not locate beta manifest at {manifest_s3_path}", file=sys.stderr)
@@ -104,10 +104,10 @@ def main() -> int:
         content_version = content_info.get("version", "")
         images = manifest.get("images", {})
 
-        print(f"[promote] Target Beta Release Tag: {active_version}")
-        print(f"[promote] Curriculum Content Version: {content_version}")
-        print(f"[promote] Content SHA256: {content_info.get('artifact_sha256', '')}")
-        print(f"[promote] Number of Container Images: {len(images)}")
+        print(f"[promote] Target Beta Release Tag: {active_version}", flush=True)
+        print(f"[promote] Curriculum Content Version: {content_version}", flush=True)
+        print(f"[promote] Content SHA256: {content_info.get('artifact_sha256', '')}", flush=True)
+        print(f"[promote] Number of Container Images: {len(images)}", flush=True)
 
         if not content_version:
             print("[promote] ERROR: Manifest missing content.version", file=sys.stderr)
@@ -125,12 +125,13 @@ def main() -> int:
             (f"s3://{beta_bucket}/index.html", f"s3://{prod_bucket}/index.html", False, "public, max-age=300"),
             (f"s3://{beta_bucket}/assets/", f"s3://{prod_bucket}/assets/", True, "public, max-age=86400"),
             (f"s3://{beta_bucket}/install.sh", f"s3://{prod_bucket}/install.sh", False, "public, max-age=60"),
-            # CLI Binaries
-            (f"s3://{beta_bucket}/downloads/", f"s3://{prod_bucket}/downloads/", True, "public, max-age=300"),
         ]
 
         for src, dst, is_recursive, cache_ctl in s3_copies:
-            cmd = ["aws", "s3", "cp", src, dst, "--cache-control", cache_ctl]
+            cmd = [
+                "aws", "s3", "cp", src, dst,
+                "--cache-control", cache_ctl,
+            ]
             if is_recursive:
                 cmd.append("--recursive")
             if dry_run:
@@ -138,8 +139,29 @@ def main() -> int:
             else:
                 run_cmd(cmd)
 
+        # Older Beta releases may not have published CLI downloads. Skip only an
+        # empty prefix; listing failures and actual transfer failures stay fatal.
+        downloads_source = f"s3://{beta_bucket}/downloads/"
+        downloads_listing = run_cmd(["aws", "s3", "ls", downloads_source, "--recursive"], check=False)
+        if downloads_listing.returncode != 0:
+            print(
+                f"[promote] Error listing optional CLI downloads at {downloads_source}: {downloads_listing.stderr}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return downloads_listing.returncode
+        if downloads_listing.stdout.strip():
+            run_cmd([
+                "aws", "s3", "cp", downloads_source,
+                f"s3://{prod_bucket}/downloads/",
+                "--cache-control", "public, max-age=300",
+                "--recursive",
+            ])
+        else:
+            print(f"[promote] No CLI downloads found at {downloads_source}; skipping.", flush=True)
+
         # ── 3. GENERATE & PUBLISH PRODUCTION RELEASE MANIFESTS ──────────
-        print("\n[promote] ── Step 3: Generating Production Release Manifests ──")
+        print("\n[promote] ── Step 3: Generating Production Release Manifests ──", flush=True)
         prod_images = {}
         for svc_name, svc_meta in images.items():
             if svc_name in ("content-sync", "orchestrator", "frontend", "proxy"):
