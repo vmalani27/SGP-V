@@ -1,0 +1,21 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ViewAndInvalidateLabOpsDistributions",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:CreateInvalidation",
+        "cloudfront:GetDistribution",
+        "cloudfront:GetDistributionConfig",
+        "cloudfront:GetInvalidation",
+        "cloudfront:ListInvalidations"
+      ],
+      "Resource": [
+        "arn:aws:cloudfront::586177432842:distribution/EGYXOZ0SBPHYU",
+        "arn:aws:cloudfront::586177432842:distribution/E3URBAJHRZD48H",
+        "arn:aws:cloudfront::586177432842:distribution/E1CRT7BJZLLR3D"
+      ]
+    }
+  ]
+}

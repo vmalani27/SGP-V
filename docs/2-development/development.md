@@ -122,7 +122,7 @@ Details below reflect AWS account `586177432842` (`ap-south-1`):
 
 ## 6. Repository Script Inventory
 
-There are **19 operational scripts/commands** across `core/`, `lab-images/`, `next-app/`, and `scripts/`:
+There are **18 operational scripts/commands** across `core/`, `lab-images/`, `next-app/`, and `scripts/`:
 
 ### Build, Image & Frontend Scripts
 
@@ -150,7 +150,6 @@ There are **19 operational scripts/commands** across `core/`, `lab-images/`, `ne
 | `scripts/generate_release_manifest.py` | Builds unified `out/releases/<tag>/release.json` and `out/releases/<channel>.json` linking content hashes and ECR image digests. |
 | `scripts/manage_image_registry.py` | Queries/records OCI image digests and branch slugs in AWS DynamoDB for incremental CI image builds. |
 | `scripts/promote_release.py` | Promotes an approved Beta release from Beta S3/ECR to Prod S3/ECR without rebuilding artifacts. |
-| `scripts/update_prod_cdn_routing.py` | Updates S3 bucket policy / CloudFront routing configuration for Beta/Prod distribution. |
 
 ## 7. Testing & Verification
 
