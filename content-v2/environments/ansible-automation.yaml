@@ -1,0 +1,17 @@
+base_image: "sysbox-phase0-ws:rocky9"
+vm_base_image: "labops-rocky9-generic"
+container_engine: "docker"
+runtime: "sysbox-runc"
+topology:
+  workstation:
+    type: container
+    runtime: sysbox-runc
+  managed_nodes:
+    - servera
+    - serverb
+    - serverc
+    - serverd
+  utility:
+    type: container
+    network: lops-util
+pre_pull: []

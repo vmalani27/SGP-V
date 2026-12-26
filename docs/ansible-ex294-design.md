@@ -1,0 +1,35 @@
+# Ansible EX294 Multi-Node Lab — Architecture & Phase 0/1 Design Note
+
+## 1. Topology (Per Isolated Student Session)
+| Component | Runtime | Image / Base | Purpose |
+|---|---|---|---|
+| `workstation` | Docker + `sysbox-runc` (no `--privileged`, no added caps, no manual cgroup mounts) | Rocky Linux 9 (`sysbox-phase0-ws:rocky9`) | Only terminal exposed to student; runs `ansible-navigator` with inner Docker CE |
+| `utility` | Docker + `sysbox-runc` | `registry:2` / mirror / git | Shared read-only container registry, collection mirror, git server (`lops-util`) |
+| `servera`–`serverd` | Incus KVM VMs (`/dev/kvm`) | `labops-rocky9-generic` (`Rocky-9-GenericCloud-Base.latest.x86_64.qcow2`) + `cloud-init:config` | Real Rocky 9 kernel with `systemd`, `sshd`, `firewalld`, SELinux `Enforcing`, `parted`/LVM/swap |
+
+## 2. Docker EE vs. Red Hat Podman EE (Recorded Difference)
+- **Red Hat EX294 environment:** Uses **Podman** as the `ansible-navigator` container engine (`container-engine: podman`).
+- **LabOps environment:** Uses **Docker CE** inside Sysbox (`container-engine: docker`).
+- **Why:** In Phase 0 under `sysbox-runc` 0.7.2 CE on Debian 13 (kernel 6.12), rootless Podman failed first on `newuidmap` (`subuid`/`subgid` out of mapped range + missing filecaps) and, after fixing both, failed on a `sysbox-fs` procfs error reading `/proc/sys/crypto/fips_enabled` (`input/output error`). Rootful Podman also failed without `/dev/fuse` (`fuse: device not found`). Docker inside Sysbox works natively out of the box and ran `ansible-navigator` against all 4 Rocky 9 VMs cleanly.
+- **Student impact:** Commands inside the execution environment (`ansible-navigator run`, collections, `become`, `dnf`, SELinux, LVM) behave identically; only the underlying container engine CLI differs (`docker` vs `podman`).
+
+## 3. Reconciled Phase 0 Item 5 RAM Measurement
+The **`12,557 MiB` peak host RAM** measurement (out of `14,811 MiB` total, `0 MiB` swap) had **all 4 VMs running simultaneously** alongside `labops-ws` and `labops-utility`:
+- `labops-selinux-test` (`10.200.0.247` — acting as `servera`)
+- `labops-serverb` (`10.200.0.115`, 768 MiB cap)
+- `labops-serverc` (`10.200.0.68`, 768 MiB cap)
+- `labops-serverd` (`10.200.0.31`, 768 MiB cap)
+
+Measured progression:
+- Baseline (2 VMs + `labops-ws` already running): `11,209 MiB` used (`3,601 MiB` avail)
+- Idle (4 VMs + `labops-ws` + `labops-utility`): `12,489 MiB` used (`2,321 MiB` avail)
+- Peak during 4-node `pb4.yml` (`ansible-navigator` Docker EE, duration `10s`): **`12,557 MiB` used (`2,253 MiB` avail), `0 MiB` swap**
+- Delta for adding 3 × 768 MiB VMs + `utility` + 4-node playbook: **`+1,348 MiB`**
+
+## 4. Network Isolation (`nftables inet labops`)
+All bridge names respect the Linux 15-character `IFNAMSIZ` limit (`lops-v<4hex>`, `lops-d<4hex>`, `lops-util`).
+A single `nftables` `forward` hook at `priority -5` governs both Docker and Incus bridges in one place (because `DOCKER-USER` alone did not reliably allow `lops-da <-> lops-va` traffic across Incus bridges).
+
+Verified **15 / 15 PASS** in Phase 0:
+- Allowed: `ws-a -> vm-a`, `ws-b -> vm-b`, `ws-a/b -> util-t`, `vm-a -> util-t`
+- Dropped: `ws-a <-> ws-b`, `ws-a -> vm-b`, `ws-b -> vm-a`, `vm-a <-> vm-b`, `vm-a -> ws-b`, `vm-b -> ws-a`, `util-t -> ws-a/b`
