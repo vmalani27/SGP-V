@@ -1,0 +1,59 @@
+# ──────────────────────────────────────────────────────────────
+# labops-ansible-workstation — Ansible EX294 Workstation Image
+# ──────────────────────────────────────────────────────────────
+# Follows the same systemd + nested Docker + student workspace
+# pattern as labops-docker-fundamentals, on Rocky Linux 9.
+# ──────────────────────────────────────────────────────────────
+
+ARG BASE_IMAGE=public.ecr.aws/i9t1l0m7/labops-centos:stream9
+FROM ${BASE_IMAGE}
+
+ENV container=docker
+ENV LANG=en_US.UTF-8
+
+RUN dnf install -y epel-release dnf-plugins-core \
+    && dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo \
+    && dnf install -y \
+         systemd \
+         systemd-sysv \
+         docker-ce \
+         docker-ce-cli \
+         containerd.io \
+         openssh-clients \
+         python3 \
+         python3-pip \
+         sudo \
+         tmux \
+         which \
+         git \
+         vim-enhanced \
+         curl \
+         less \
+         procps-ng \
+    && dnf clean all \
+    && pip3 install --no-cache-dir ansible-navigator ansible-core
+
+# Enable Docker daemon via systemd
+RUN systemctl enable docker.service
+
+# Create student user with passwordless sudo and docker group access
+RUN id -u student >/dev/null 2>&1 || ( \
+    useradd -m -s /bin/bash -u 1000 student \
+    && usermod -aG wheel,docker student \
+    && echo "student ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/student \
+)
+
+# Pre-seed starter demo workspace and navigator defaults
+RUN mkdir -p /home/student/ansible-demo /home/student/lab-1 \
+    && printf 'execution-environment:\n  container-engine: docker\n  image: labops-ee:rocky9\n  pull:\n    policy: missing\nmode: stdout\n' > /home/student/.ansible-navigator.yml \
+    && printf '[defaults]\ninventory = ./inventory.ini\nremote_user = student\nhost_key_checking = false\n' > /home/student/ansible-demo/ansible.cfg \
+    && printf '[managed]\nservera.lab.example.com\nserverb.lab.example.com\nserverc.lab.example.com\nserverd.lab.example.com\n' > /home/student/ansible-demo/inventory.ini \
+    && chown -R student:student /home/student \
+    && chmod -R u+rwX /home/student
+
+WORKDIR /home/student
+
+# Prevent overlayfs-on-overlayfs EINVAL errors for nested Docker
+VOLUME ["/var/lib/docker", "/var/lib/containerd"]
+
+ENTRYPOINT ["/sbin/init"]

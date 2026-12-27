@@ -63,6 +63,7 @@ jobs:
       lab_docker_fundamentals: ${{ steps.filter.outputs.lab_docker_fundamentals }}
       lab_docker_build: ${{ steps.filter.outputs.lab_docker_build }}
       lab_git_fundamentals: ${{ steps.filter.outputs.lab_git_fundamentals }}
+      lab_ansible_workstation: ${{ steps.filter.outputs.lab_ansible_workstation }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -99,6 +100,8 @@ jobs:
               - 'lab-images/Dockerfile.docker-build'
             lab_git_fundamentals:
               - 'lab-images/Dockerfile.git-fundamentals'
+            lab_ansible_workstation:
+              - 'lab-images/ansible/Dockerfile.workstation'
 
   # ── 1. BUILD & PACK CURRICULUM CONTENT ───────────────────────────
   build-content:
@@ -276,6 +279,17 @@ jobs:
               --remote "${REG}/labops-git-fundamentals:${SLUG}" --digest "${GIT_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-git-fundamentals:latest"
           else
             echo "==> Skipping labops-git-fundamentals: unchanged and registered in DynamoDB."
+          fi
+
+          # 10. Ansible EX294 Workstation Lab
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ansible_workstation }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_centos }}" = "true" ]; then
+            echo "==> Building labops-ansible-workstation..."
+            build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/ansible/Dockerfile.workstation "${REG}/labops-ansible-workstation:${SLUG}" "${REG}/labops-ansible-workstation:preview-${SLUG}"
+            ANSIBLE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ansible-workstation:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-ansible-workstation \
+              --remote "${REG}/labops-ansible-workstation:${SLUG}" --digest "${ANSIBLE_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ansible-workstation:latest"
+          else
+            echo "==> Skipping labops-ansible-workstation: unchanged."
           fi
 
           echo "Exporting images.json from DynamoDB..."
