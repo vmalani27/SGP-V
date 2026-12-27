@@ -33,3 +33,7 @@ A single `nftables` `forward` hook at `priority -5` governs both Docker and Incu
 Verified **15 / 15 PASS** in Phase 0:
 - Allowed: `ws-a -> vm-a`, `ws-b -> vm-b`, `ws-a/b -> util-t`, `vm-a -> util-t`
 - Dropped: `ws-a <-> ws-b`, `ws-a -> vm-b`, `ws-b -> vm-a`, `vm-a <-> vm-b`, `vm-a -> ws-b`, `vm-b -> ws-a`, `util-t -> ws-a/b`
+
+## 5. Offline Package & Collection Mirror (`lops-util`)
+- **No permanent outbound `DOCKER-USER` rules** are added for individual session bridges (`lops-v*`) or host NICs (`wlp2s0`).
+- **Target path:** Run a local read-only mirror/cache container on `lops-util` serving cached Rocky 9 BaseOS/AppStream RPMs, container images (`labops-ee:rocky9`), and vendored Ansible collection tarballs (including `fedora.linux_system_roles`). Managed VMs and workstations point their `.repo` / `ansible.cfg` / `ansible-navigator.yml` at `lops-util` over the already-permitted one-way `session_ifaces -> lops-util` rule.
