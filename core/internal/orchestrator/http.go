@@ -223,8 +223,13 @@ func (s *Service) handleStartLab(w http.ResponseWriter, r *http.Request) {
 
 	failStart := func(detail string) {
 		_ = s.removeContainer(containerName)
+		s.stopSessionTopology(sessionID)
 		s.deleteSession(sessionID)
 		writeSchemaDetail(w, http.StatusInternalServerError, detail)
+	}
+
+	if netName, _, topoErr := s.startSessionTopology(sessionID, req.CourseID); topoErr == nil && netName != "" {
+		_ = s.run("network", "connect", netName, containerName)
 	}
 
 	if len(req.PrePull) > 0 {
@@ -599,6 +604,9 @@ func (s *Service) handleCreateDemo(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeDetail(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if netName, _, topoErr := s.startSessionTopology(name, req.CourseID); topoErr == nil && netName != "" {
+		_ = s.run("network", "connect", netName, name)
 	}
 	ready := true
 	if len(req.PrePull) > 0 {
