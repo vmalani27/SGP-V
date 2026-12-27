@@ -88,6 +88,7 @@ func (s *Service) startSessionTopology(sessionID string, envName string) (string
 		cName := fmt.Sprintf("labops-node-%s-%s", sessionID, node.Name)
 		args := []string{
 			"run", "-d",
+			"--runtime", "sysbox-runc",
 			"--name", cName,
 			"--hostname", alias,
 			"--network", netName,
@@ -96,9 +97,6 @@ func (s *Service) startSessionTopology(sessionID string, envName string) (string
 			"--label", "com.labops.session_id=" + sessionID,
 			"--label", "com.labops.role=managed-node",
 			img,
-		}
-		if os.Getenv("CONTAINER_RUNTIME_MODE") == "sysbox" {
-			args = append([]string{"run", "-d", "--runtime=sysbox-runc"}, args[2:]...)
 		}
 		if res := s.run(args...); res.err != nil {
 			s.stopSessionTopology(sessionID)
