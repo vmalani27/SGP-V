@@ -11,9 +11,9 @@ FROM ${BASE_IMAGE}
 ENV container=docker
 ENV LANG=en_US.UTF-8
 
-RUN dnf install -y epel-release dnf-plugins-core \
+RUN dnf install -y --allowerasing epel-release dnf-plugins-core \
     && dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo \
-    && dnf install -y \
+    && dnf install -y --allowerasing \
          systemd \
          systemd-sysv \
          docker-ce \
