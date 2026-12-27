@@ -27,6 +27,8 @@ var imageAliases = map[string]string{
 	"git-basic":               "labops-git-fundamentals:latest",
 	"git-fundamentals":        "labops-git-fundamentals:latest",
 	"labops-git-fundamentals": "labops-git-fundamentals:latest",
+	"ansible":                 "sysbox-phase0-ws:rocky9",
+	"ansible-automation":      "sysbox-phase0-ws:rocky9",
 }
 
 type containerInfo struct {
