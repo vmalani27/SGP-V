@@ -52,3 +52,8 @@ Verified **15 / 15 PASS** in Phase 0:
        && rm -rf /tmp/collections
    ```
 4. **Verify:** `docker run --rm labops-ee:rocky9 ansible-galaxy collection list` must show `ansible.posix`, `community.general`, and `fedora.linux_system_roles`.
+
+## 6. Known Gaps / Not Yet Live-Tested
+- **4-VM `ansible-navigator` + `fedora.linux_system_roles` convergence:** `smoke-p3` and `smoke-sel` verified single-VM provisioning, offline state changes, state-based grading (`FAIL` → `PASS`), and clean teardown; full 4-VM `fedora.linux_system_roles` playbook runs are pending Galaxy recovery or a cached collection tarball.
+- **Populated `lops-util` offline RPM/collection cache:** Design and build steps are documented above, but no live `nginx`/RPM mirror container is currently running on `lops-util`.
+- **Dynamic `nftables` set add/delete under a multi-session run:** Static `table inet labops` isolation passed **15 / 15** in Phase 0; automated `add`/`delete element` via `session_lifecycle.py --apply-nft` has not yet been live-tested with two concurrent orchestrator-driven sessions.
