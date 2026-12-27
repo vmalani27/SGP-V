@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
 	"labops/internal/dockerx"
 )
 
@@ -218,12 +221,47 @@ func (s *Service) canonicalECRRef(normalized string) string {
 	return strings.TrimRight(s.cfg.Registry, "/") + "/" + base + ":" + tag
 }
 
+func resolveImageFromEnv(name string) string {
+	if name == "" || strings.Contains(name, "..") || strings.ContainsAny(name, `/\`) {
+		return ""
+	}
+	baseDir := os.Getenv("CONTENT_LOCAL_DIR")
+	if baseDir == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			baseDir = filepath.Join(home, ".labops", "content")
+		}
+	}
+	if baseDir == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(baseDir, "environments", name+".yaml"))
+	if err != nil {
+		return ""
+	}
+	var envCfg struct {
+		BaseImage string `yaml:"base_image"`
+	}
+	if err := yaml.Unmarshal(raw, &envCfg); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(envCfg.BaseImage)
+}
+
 func resolveImage(image, moduleID, courseID string) string {
 	if image != "" {
+		if envImg := resolveImageFromEnv(image); envImg != "" {
+			return envImg
+		}
 		if alias, ok := imageAliases[image]; ok {
 			return alias
 		}
 		return image
+	}
+	if envImg := resolveImageFromEnv(moduleID); envImg != "" {
+		return envImg
+	}
+	if envImg := resolveImageFromEnv(courseID); envImg != "" {
+		return envImg
 	}
 	if moduleID != "" {
 		if moduleID == "building-images" || moduleID == "docker-build" {
