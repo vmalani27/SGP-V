@@ -1,0 +1,38 @@
+# ──────────────────────────────────────────────────────────────
+# labops-ansible-node — Minimal Docker Managed Node (EL9)
+# ──────────────────────────────────────────────────────────────
+# Portable managed node for Windows / macOS / Linux (no Incus/KVM).
+# Intentionally minimal: systemd, sshd, python3, sudo only.
+# Students install httpd, firewalld, chrony, etc. with Ansible.
+# ──────────────────────────────────────────────────────────────
+
+ARG BASE_IMAGE=public.ecr.aws/i9t1l0m7/labops-centos:stream9
+FROM ${BASE_IMAGE}
+
+ENV container=docker
+ENV LANG=en_US.UTF-8
+
+RUN dnf install -y --allowerasing \
+        systemd \
+        systemd-sysv \
+        openssh-server \
+        python3 \
+        sudo \
+    && dnf clean all \
+    && ssh-keygen -A \
+    && systemctl enable sshd
+
+RUN id -u student >/dev/null 2>&1 || ( \
+    useradd -m -s /bin/bash -u 1000 student \
+    && usermod -aG wheel student \
+    && echo "student ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/student \
+)
+
+RUN mkdir -p /home/student/.ssh \
+    && touch /home/student/.ssh/authorized_keys \
+    && chmod 700 /home/student/.ssh \
+    && chmod 600 /home/student/.ssh/authorized_keys \
+    && chown -R student:student /home/student/.ssh
+
+EXPOSE 22
+ENTRYPOINT ["/sbin/init"]

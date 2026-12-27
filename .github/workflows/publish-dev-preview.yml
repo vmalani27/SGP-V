@@ -64,6 +64,7 @@ jobs:
       lab_docker_build: ${{ steps.filter.outputs.lab_docker_build }}
       lab_git_fundamentals: ${{ steps.filter.outputs.lab_git_fundamentals }}
       lab_ansible_workstation: ${{ steps.filter.outputs.lab_ansible_workstation }}
+      lab_ansible_node: ${{ steps.filter.outputs.lab_ansible_node }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -102,6 +103,8 @@ jobs:
               - 'lab-images/Dockerfile.git-fundamentals'
             lab_ansible_workstation:
               - 'lab-images/ansible/Dockerfile.workstation'
+            lab_ansible_node:
+              - 'lab-images/ansible/Dockerfile.node'
 
   # ── 1. BUILD & PACK CURRICULUM CONTENT ───────────────────────────
   build-content:
@@ -290,6 +293,17 @@ jobs:
               --remote "${REG}/labops-ansible-workstation:${SLUG}" --digest "${ANSIBLE_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ansible-workstation:latest"
           else
             echo "==> Skipping labops-ansible-workstation: unchanged."
+          fi
+
+          # 11. Ansible EX294 Managed Node
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ansible_node }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_centos }}" = "true" ]; then
+            echo "==> Building labops-ansible-node..."
+            build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/ansible/Dockerfile.node "${REG}/labops-ansible-node:${SLUG}" "${REG}/labops-ansible-node:preview-${SLUG}"
+            NODE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ansible-node:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
+            python scripts/manage_image_registry.py record --category lab --name labops-ansible-node \
+              --remote "${REG}/labops-ansible-node:${SLUG}" --digest "${NODE_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ansible-node:latest"
+          else
+            echo "==> Skipping labops-ansible-node: unchanged."
           fi
 
           echo "Exporting images.json from DynamoDB..."

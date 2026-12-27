@@ -30,6 +30,11 @@ RUN dnf install -y --allowerasing epel-release dnf-plugins-core \
          curl \
          less \
          procps-ng \
+         iputils \
+         iproute \
+         bind-utils \
+         nmap-ncat \
+         traceroute \
     && dnf clean all \
     && pip3 install --no-cache-dir ansible-navigator ansible-core
 

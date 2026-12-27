@@ -1,17 +1,27 @@
 base_image: "labops-ansible-workstation:latest"
-vm_base_image: "labops-rocky9-generic"
-container_engine: "docker"
 runtime: "sysbox-runc"
+container_engine: "docker"
 topology:
+  network_mode: "per_session_bridge"
+  domain: "lab.example.com"
   workstation:
     type: container
-    runtime: sysbox-runc
+    image: "labops-ansible-workstation:latest"
   managed_nodes:
-    - servera
-    - serverb
-    - serverc
-    - serverd
-  utility:
-    type: container
-    network: lops-util
+    - name: servera
+      type: container
+      image: "labops-ansible-node:latest"
+      hostname: "servera.lab.example.com"
+    - name: serverb
+      type: container
+      image: "labops-ansible-node:latest"
+      hostname: "serverb.lab.example.com"
+    - name: serverc
+      type: container
+      image: "labops-ansible-node:latest"
+      hostname: "serverc.lab.example.com"
+    - name: serverd
+      type: container
+      image: "labops-ansible-node:latest"
+      hostname: "serverd.lab.example.com"
 pre_pull: []
