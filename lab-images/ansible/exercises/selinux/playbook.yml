@@ -1,0 +1,28 @@
+---
+# EX294-style exercise: configure SELinux enforcing mode, context, and boolean.
+- name: Configure SELinux context and boolean on managed nodes
+  hosts: managed
+  become: true
+  tasks:
+    - name: Ensure /srv/www exists
+      ansible.builtin.file:
+        path: /srv/www
+        state: directory
+        mode: "0755"
+
+    - name: Set persistent SELinux boolean httpd_can_network_connect
+      ansible.posix.seboolean:
+        name: httpd_can_network_connect
+        state: true
+        persistent: true
+
+    - name: Label /srv/www with httpd_sys_content_t
+      community.general.sefcontext:
+        target: '/srv/www(/.*)?'
+        setype: httpd_sys_content_t
+        state: present
+      notify: Restore /srv/www context
+
+  handlers:
+    - name: Restore /srv/www context
+      ansible.builtin.command: restorecon -Rv /srv/www

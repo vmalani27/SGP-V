@@ -37,3 +37,18 @@ Verified **15 / 15 PASS** in Phase 0:
 ## 5. Offline Package & Collection Mirror (`lops-util`)
 - **No permanent outbound `DOCKER-USER` rules** are added for individual session bridges (`lops-v*`) or host NICs (`wlp2s0`).
 - **Target path:** Run a local read-only mirror/cache container on `lops-util` serving cached Rocky 9 BaseOS/AppStream RPMs, container images (`labops-ee:rocky9`), and vendored Ansible collection tarballs (including `fedora.linux_system_roles`). Managed VMs and workstations point their `.repo` / `ansible.cfg` / `ansible-navigator.yml` at `lops-util` over the already-permitted one-way `session_ifaces -> lops-util` rule.
+
+### Offline Collection Cache Steps (no Galaxy 503 dependency)
+1. **Fetch once on a host with Galaxy/mirror access** into a local directory (e.g., `/opt/labops-mirror/collections/`):
+   ```bash
+   ansible-galaxy collection download fedora.linux_system_roles ansible.posix community.general \
+     -p /opt/labops-mirror/collections/
+   ```
+2. **Serve read-only on `lops-util`** (HTTP via `nginx:alpine` or `registry:2` sidecar for images).
+3. **Install offline in `labops-ee:rocky9`** using `--no-deps` against the cached tarballs:
+   ```dockerfile
+   COPY collections/*.tar.gz /tmp/collections/
+   RUN ansible-galaxy collection install /tmp/collections/*.tar.gz --no-deps -p /usr/share/ansible/collections \
+       && rm -rf /tmp/collections
+   ```
+4. **Verify:** `docker run --rm labops-ee:rocky9 ansible-galaxy collection list` must show `ansible.posix`, `community.general`, and `fedora.linux_system_roles`.

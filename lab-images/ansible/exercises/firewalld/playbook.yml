@@ -1,0 +1,18 @@
+---
+# EX294-style exercise: configure firewalld service access persistently.
+- name: Enable HTTP service in firewalld
+  hosts: managed
+  become: true
+  tasks:
+    - name: Ensure firewalld is running and enabled
+      ansible.builtin.service:
+        name: firewalld
+        state: started
+        enabled: true
+
+    - name: Allow http service permanently
+      ansible.posix.firewalld:
+        service: http
+        permanent: true
+        immediate: true
+        state: enabled
