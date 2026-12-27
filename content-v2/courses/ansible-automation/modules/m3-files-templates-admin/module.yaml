@@ -1,0 +1,9 @@
+id: m3-files-templates-admin
+title: "Files, Templates & Linux Admin"
+description: Jinja2 templates, file management, packages, services, firewalld, SELinux, users, cron, and storage/LVM on Rocky Linux 9 VMs.
+order: 3
+items:
+  - type: chapter
+    id: chapter-5
+  - type: chapter
+    id: chapter-6

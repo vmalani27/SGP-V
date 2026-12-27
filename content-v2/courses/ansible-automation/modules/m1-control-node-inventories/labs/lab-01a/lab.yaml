@@ -1,0 +1,83 @@
+id: lab-01a
+title: "LAB-01A — Control Node Config, Inventory & Ad-Hoc Fluency"
+difficulty: intermediate
+environment: ansible-automation
+
+objectives:
+  - Create a project-local ansible.cfg with student, ephemeral SSH key, disabled host key checking, and sudo privilege escalation
+  - Author a multi-group inventory.ini targeting servera.lab.example.com through serverd.lab.example.com
+  - Verify SSH connectivity and privilege escalation across all four managed VMs
+  - Execute idempotent ad-hoc file and command modules scoped to target groups
+
+tasks:
+  - id: configure-ansible-cfg
+    summary: Create a project-local ansible.cfg in ~/lab-01a.
+    prompt: >-
+      Create `~/lab-01a/ansible.cfg` configured with `inventory = ./inventory.ini`,
+      `remote_user = student`, `host_key_checking = false`, and `sudo` privilege escalation
+      to `root` without password prompting.
+    type: terminal_action
+    validation:
+      command: >-
+        test -f ~/lab-01a/ansible.cfg &&
+        grep -Eq '^[[:space:]]*inventory[[:space:]]*=[[:space:]]*\./inventory\.ini' ~/lab-01a/ansible.cfg &&
+        grep -Eq '^[[:space:]]*remote_user[[:space:]]*=[[:space:]]*student' ~/lab-01a/ansible.cfg &&
+        grep -Eqi '^[[:space:]]*host_key_checking[[:space:]]*=[[:space:]]*false' ~/lab-01a/ansible.cfg &&
+        grep -Eqi '^[[:space:]]*become[[:space:]]*=[[:space:]]*true' ~/lab-01a/ansible.cfg &&
+        echo CFG_OK
+      match_type: exact
+      expected_output: CFG_OK
+    error_message: >-
+      ~/lab-01a/ansible.cfg is missing or does not contain the required defaults and privilege escalation settings.
+
+  - id: build-static-inventory
+    summary: Build a multi-group static inventory for servera–serverd.
+    prompt: >-
+      Create `~/lab-01a/inventory.ini` defining groups `[web]` (`servera.lab.example.com`,
+      `serverb.lab.example.com`), `[db]` (`serverc.lab.example.com`, `serverd.lab.example.com`),
+      and parent group `[prod:children]` containing `web` and `db`.
+    type: terminal_action
+    validation:
+      command: >-
+        ansible-inventory -i ~/lab-01a/inventory.ini --list |
+        python3 -c "import sys,json; d=json.load(sys.stdin);
+        assert set(d['web']['hosts'])=={'servera.lab.example.com','serverb.lab.example.com'};
+        assert set(d['db']['hosts'])=={'serverc.lab.example.com','serverd.lab.example.com'};
+        assert set(d['prod']['children'])=={'web','db'};
+        print('INV_OK')"
+      match_type: exact
+      expected_output: INV_OK
+    error_message: >-
+      ~/lab-01a/inventory.ini does not define the expected web, db, and prod:children group topology.
+
+  - id: verify-ping-and-become
+    summary: Verify connectivity and root privilege escalation across all four nodes.
+    prompt: >-
+      Verify that all four managed VMs respond to the `ping` module and execute `id` with
+      privilege escalation returning `uid=0(root)`.
+    type: terminal_action
+    validation:
+      command: >-
+        cd ~/lab-01a && ansible all -m ping && ansible all -b -m command -a "id -u" | grep -c '^0$' | grep -qx 4 && echo PING_OK
+      match_type: exact
+      expected_output: PING_OK
+    error_message: >-
+      One or more managed nodes failed SSH reachability or sudo privilege escalation checks.
+
+  - id: adhoc-group-marker
+    summary: Create a marker directory on the db group via ad-hoc command.
+    prompt: >-
+      Using an ad-hoc module targeting only the `db` group, ensure `/srv/lab01a` exists
+      as a directory with mode `0755` on `serverc.lab.example.com` and `serverd.lab.example.com`,
+      and must not exist on `servera.lab.example.com` or `serverb.lab.example.com`.
+    type: terminal_action
+    validation:
+      command: >-
+        cd ~/lab-01a &&
+        ansible db -b -m command -a "stat -c %a /srv/lab01a" | grep -c '^755$' | grep -qx 2 &&
+        ! ansible web -b -m command -a "test -d /srv/lab01a" >/dev/null 2>&1 &&
+        echo MARKER_OK
+      match_type: exact
+      expected_output: MARKER_OK
+    error_message: >-
+      /srv/lab01a with mode 0755 is missing on one or more db nodes or was unexpectedly created on web nodes.

@@ -1,0 +1,9 @@
+id: m4-roles-collections-vault
+title: "Roles, Collections & Vault"
+description: Structuring reusable roles, consuming Ansible collections offline via lops-util, and encrypting secrets with Ansible Vault.
+order: 4
+items:
+  - type: chapter
+    id: chapter-7
+  - type: chapter
+    id: chapter-8

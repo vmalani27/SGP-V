@@ -1,0 +1,9 @@
+id: m2-playbooks-variables
+title: "Playbooks, Variables & Task Control"
+description: Authoring idempotent YAML playbooks, managing variables and facts, conditionals, loops, handlers, and error handling.
+order: 2
+items:
+  - type: chapter
+    id: chapter-3
+  - type: chapter
+    id: chapter-4

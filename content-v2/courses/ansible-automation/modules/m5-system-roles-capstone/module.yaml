@@ -1,0 +1,7 @@
+id: m5-system-roles-capstone
+title: "System Roles, Diagnostics & Capstone"
+description: Applying fedora.linux_system_roles, troubleshooting failed plays, and completing a state-graded multi-node capstone.
+order: 5
+items:
+  - type: chapter
+    id: chapter-9

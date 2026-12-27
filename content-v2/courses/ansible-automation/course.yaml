@@ -1,0 +1,28 @@
+id: ansible-automation
+title: "Ansible Automation (LOPS-EX294)"
+description: Hands-on EX294-style Ansible automation across a Sysbox workstation and four Incus KVM Rocky Linux 9 managed nodes.
+level: intermediate
+stage: Automation
+
+spec:
+  host: Rocky Linux 9 (Incus KVM VMs)
+  runtime: Sysbox + Docker EE (labops-ee:rocky9)
+  scope: EX294 / Intermediate
+
+keyTakeaways:
+  - Operate ansible-navigator with a Docker Execution Environment against managed VMs
+  - Design static inventories, project-local ansible.cfg, and ad-hoc workflows
+  - Write idempotent playbooks with variables, handlers, templates, and task control
+  - Build reusable roles, consume collections offline via lops-util, and secure secrets with Vault
+  - Apply fedora.linux_system_roles and pass state-based EX294 capstone checks
+quickLinks:
+  - label: Ansible Documentation
+    href: https://docs.ansible.com/ansible/latest/index.html
+  - label: Course Source
+    href: https://github.com/vmalani27/SGP-V
+modules:
+  - m1-control-node-inventories
+  - m2-playbooks-variables
+  - m3-files-templates-admin
+  - m4-roles-collections-vault
+  - m5-system-roles-capstone

@@ -47,6 +47,16 @@ export const roadmapNodes: RoadmapNode[] = [
     status: 'unreleased',
     progress: { completed: 0, total: 10 },
   },
+  {
+    // Exercises: timesync, firewalld, selinux
+    // Execution path: Incus KVM VMs + lab-images/ansible/orchestrator_hook.py (not yet wired to Go backend)
+    id: 'ansible-automation',
+    slug: 'ansible-automation',
+    title: 'Ansible Automation (EX294: timesync, firewalld, selinux — Incus VM / orchestrator_hook.py)',
+    stage: 'Automation',
+    status: 'unreleased',
+    progress: { completed: 0, total: 3 },
+  },
 ];
 
 
