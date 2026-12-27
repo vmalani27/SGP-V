@@ -1,0 +1,43 @@
+name: Validate Ansible Lab
+
+on:
+  pull_request:
+    paths:
+      - "lab-images/ansible/**"
+      - "docs/ansible-ex294-design.md"
+      - ".github/workflows/validate-ansible-lab.yml"
+  push:
+    paths:
+      - "lab-images/ansible/**"
+      - "docs/ansible-ex294-design.md"
+      - ".github/workflows/validate-ansible-lab.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compile-check Python scripts
+        run: |
+          python3 -m py_compile \
+            lab-images/ansible/session_lifecycle.py \
+            lab-images/ansible/orchestrator_hook.py \
+            lab-images/ansible/exercises/*/grade.py
+
+      - name: Validate YAML files
+        run: |
+          pip install --quiet pyyaml
+          python3 -c '
+          import glob, yaml
+          for path in sorted(glob.glob("lab-images/ansible/exercises/*/playbook.yml")):
+              with open(path, "r", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print(f"OK: {path}")
+          '
