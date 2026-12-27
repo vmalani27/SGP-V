@@ -234,9 +234,12 @@ func resolveImageFromEnv(name string) string {
 	if baseDir == "" {
 		return ""
 	}
-	raw, err := os.ReadFile(filepath.Join(baseDir, "environments", name+".yaml"))
+	raw, err := os.ReadFile(filepath.Join(baseDir, "data", "environments", name+".yaml"))
 	if err != nil {
-		return ""
+		raw, err = os.ReadFile(filepath.Join(baseDir, "environments", name+".yaml"))
+		if err != nil {
+			return ""
+		}
 	}
 	var envCfg struct {
 		BaseImage string `yaml:"base_image"`
