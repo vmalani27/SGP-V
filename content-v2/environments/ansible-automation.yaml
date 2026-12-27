@@ -1,4 +1,4 @@
-base_image: "sysbox-phase0-ws:rocky9"
+base_image: "labops-ansible-workstation:latest"
 vm_base_image: "labops-rocky9-generic"
 container_engine: "docker"
 runtime: "sysbox-runc"
