@@ -3,7 +3,7 @@
 State-based grader for the `timesync` EX294-style exercise.
 
 Checks the actual live state of managed nodes over SSH (chronyd active and
-pool.ntp.org configured in /etc/chrony.conf). Never reads student playbook text.
+time.lab.example.com configured in /etc/chrony.conf). Never reads student playbook text.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ def check_node(host: str, user: str, key_path: str) -> tuple[bool, str]:
         "-o", "ConnectTimeout=5",
         "-i", key_path,
         f"{user}@{host}",
-        "systemctl is-active chronyd && grep -q 'pool.ntp.org' /etc/chrony.conf && echo TIMESYNC_OK",
+        "systemctl is-active chronyd && grep -Eq '^(server|pool)[[:space:]]+time\\.lab\\.example\\.com' /etc/chrony.conf && echo TIMESYNC_OK",
     ]
     res = subprocess.run(cmd, text=True, capture_output=True)
     ok = res.returncode == 0 and "TIMESYNC_OK" in res.stdout

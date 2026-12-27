@@ -1,0 +1,36 @@
+table inet labops {
+  set session_ifaces {
+    type ifname
+    elements = { "lops-da", "lops-va", "lops-db", "lops-vb" }
+  }
+
+  # Allowed same-session pairs (workstation <-> own VMs)
+  set intra_session {
+    type ifname . ifname
+    elements = {
+      "lops-da" . "lops-va",
+      "lops-va" . "lops-da",
+      "lops-db" . "lops-vb",
+      "lops-vb" . "lops-db"
+    }
+  }
+
+  chain forward {
+    type filter hook forward priority -5; policy accept;
+
+    # 1. Return traffic for any allowed flow
+    ct state established,related accept
+
+    # 2. Allow intra-session traffic (ws <-> own VMs)
+    iifname . oifname @intra_session accept
+
+    # 3. Allow one-way initiation from sessions to shared utility
+    iifname @session_ifaces oifname "lops-util" accept
+
+    # 4. Drop any other traffic between session interfaces (all A <-> B pairs)
+    iifname @session_ifaces oifname @session_ifaces drop
+
+    # 5. Block utility from initiating new connections into sessions
+    iifname "lops-util" oifname @session_ifaces drop
+  }
+}

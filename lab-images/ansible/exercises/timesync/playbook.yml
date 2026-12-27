@@ -8,7 +8,7 @@
   become: true
   vars:
     timesync_ntp_servers:
-      - hostname: pool.ntp.org
+      - hostname: time.lab.example.com
         iburst: true
   roles:
     - fedora.linux_system_roles.timesync
