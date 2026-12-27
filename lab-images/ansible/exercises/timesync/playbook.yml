@@ -1,0 +1,14 @@
+---
+# Starter EX294-style exercise: configure NTP via system roles.
+# NOTE: Uses `fedora.linux_system_roles.timesync` (open-source upstream) instead
+# of Red Hat's `redhat.rhel_system_roles.timesync`, which requires a RHEL
+# subscription/Automation Hub.
+- name: Configure time synchronization on managed nodes
+  hosts: managed
+  become: true
+  vars:
+    timesync_ntp_servers:
+      - hostname: pool.ntp.org
+        iburst: true
+  roles:
+    - fedora.linux_system_roles.timesync

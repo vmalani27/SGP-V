@@ -267,6 +267,24 @@ def destroy_session(session_id: str, dry_run: bool = False, apply_nft: bool = Fa
         save_state(state)
 
 
+def write_inventory(rec: SessionRecord, output_path: Path) -> Path:
+    """Write a per-session INI inventory using DNS names (lab.example.com)."""
+    lines = ["[managed]"]
+    for node in MANAGED_NODES:
+        lines.append(f"{node}.lab.example.com")
+    lines.extend([
+        "",
+        "[managed:vars]",
+        "ansible_user=student",
+        f"ansible_ssh_private_key_file={rec.key_dir}/id_ed25519",
+        'ansible_ssh_common_args="-o StrictHostKeyChecking=no"',
+        "",
+    ])
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text("\n".join(lines), encoding="utf-8")
+    return output_path
+
+
 def list_sessions() -> None:
     state = load_state()
     print(json.dumps(state, indent=2, sort_keys=True))
