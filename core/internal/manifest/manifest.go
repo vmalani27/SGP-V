@@ -96,6 +96,8 @@ func DefaultImages(registryBase string, channel string) []ManagedImage {
 		{Key: "labops-docker-fundamentals", Name: "Docker Fundamentals Lab", Remote: base + "/labops-docker-fundamentals:" + tag, Tags: []string{"labops-docker-fundamentals:latest"}},
 		{Key: "labops-docker-build", Name: "Docker Build Lab", Remote: base + "/labops-docker-build:" + tag, Tags: []string{"labops-docker-build:latest"}},
 		{Key: "labops-git-fundamentals", Name: "Git Fundamentals Lab", Remote: base + "/labops-git-fundamentals:" + tag, Tags: []string{"labops-git-fundamentals:latest"}},
+		{Key: "labops-ansible-workstation", Name: "Ansible EX294 Workstation", Remote: base + "/labops-ansible-workstation:" + tag, Tags: []string{"labops-ansible-workstation:latest"}},
+		{Key: "labops-ansible-node", Name: "Ansible EX294 Managed Node", Remote: base + "/labops-ansible-node:" + tag, Tags: []string{"labops-ansible-node:latest"}},
 	}
 }
 
