@@ -228,8 +228,9 @@ func (s *Service) handleStartLab(w http.ResponseWriter, r *http.Request) {
 		writeSchemaDetail(w, http.StatusInternalServerError, detail)
 	}
 
-	if netName, _, topoErr := s.startSessionTopology(sessionID, req.CourseID); topoErr == nil && netName != "" {
+	if netName, nodes, topoErr := s.startSessionTopology(sessionID, req.CourseID); topoErr == nil && netName != "" {
 		_ = s.run("network", "connect", netName, containerName)
+		s.injectSessionSSHKeys(containerName, nodes)
 	}
 
 	if len(req.PrePull) > 0 {
@@ -605,8 +606,9 @@ func (s *Service) handleCreateDemo(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if netName, _, topoErr := s.startSessionTopology(name, req.CourseID); topoErr == nil && netName != "" {
+	if netName, nodes, topoErr := s.startSessionTopology(name, req.CourseID); topoErr == nil && netName != "" {
 		_ = s.run("network", "connect", netName, name)
+		s.injectSessionSSHKeys(name, nodes)
 	}
 	ready := true
 	if len(req.PrePull) > 0 {

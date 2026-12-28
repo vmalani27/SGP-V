@@ -107,6 +107,28 @@ func (s *Service) startSessionTopology(sessionID string, envName string) (string
 	return netName, started, nil
 }
 
+// injectSessionSSHKeys generates an ephemeral ed25519 keypair inside wsName
+// (as student) and authorizes its public key on every managed node container.
+func (s *Service) injectSessionSSHKeys(wsName string, nodeNames []string) {
+	if wsName == "" || len(nodeNames) == 0 {
+		return
+	}
+	gen := s.run("exec", wsName, "su", "-", "student", "-c",
+		`mkdir -p ~/.ssh && chmod 700 ~/.ssh && [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 -q`)
+	if gen.err != nil {
+		return
+	}
+	pub := s.run("exec", wsName, "cat", "/home/student/.ssh/id_ed25519.pub")
+	if pub.err != nil || strings.TrimSpace(pub.stdout) == "" {
+		return
+	}
+	pubKey := strings.TrimSpace(pub.stdout)
+	for _, n := range nodeNames {
+		_ = s.run("exec", n, "bash", "-c",
+			fmt.Sprintf("mkdir -p /home/student/.ssh && chmod 700 /home/student/.ssh && printf '%%s\\n' %q > /home/student/.ssh/authorized_keys && chmod 600 /home/student/.ssh/authorized_keys && chown -R student:student /home/student/.ssh", pubKey))
+	}
+}
+
 // stopSessionTopology removes all managed-node containers and the per-session
 // Docker bridge network for sessionID.
 func (s *Service) stopSessionTopology(sessionID string) {
