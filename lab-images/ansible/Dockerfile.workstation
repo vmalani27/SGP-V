@@ -36,7 +36,9 @@ RUN dnf install -y --allowerasing epel-release dnf-plugins-core \
          nmap-ncat \
          traceroute \
     && dnf clean all \
-    && pip3 install --no-cache-dir ansible-navigator ansible-core
+    && pip3 install --no-cache-dir ansible-navigator ansible-core \
+    && echo 'export PATH="/usr/local/bin:$PATH"' > /etc/profile.d/local-bin.sh \
+    && chmod 644 /etc/profile.d/local-bin.sh
 
 # Enable Docker daemon via systemd
 RUN systemctl enable docker.service
