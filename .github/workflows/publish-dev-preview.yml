@@ -288,7 +288,7 @@ jobs:
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ansible_workstation }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_centos }}" = "true" ]; then
             echo "==> Building labops-ansible-workstation..."
             build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/ansible/Dockerfile.workstation "${REG}/labops-ansible-workstation:${SLUG}" "${REG}/labops-ansible-workstation:preview-${SLUG}"
-            ANSIBLE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ansible-workstation:${SLUG}" --format '{{.Manifest.Digest}}' | sed 's/^sha256://')
+            ANSIBLE_DIGEST=$(aws ecr-public describe-images --region us-east-1 --repository-name labops-ansible-workstation --image-ids imageTag="${SLUG}" --query 'imageDetails[0].imageDigest' --output text | sed 's/^sha256://')
             python scripts/manage_image_registry.py record --category lab --name labops-ansible-workstation \
               --remote "${REG}/labops-ansible-workstation:${SLUG}" --digest "${ANSIBLE_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ansible-workstation:latest"
           else
@@ -299,7 +299,7 @@ jobs:
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ansible_node }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_centos }}" = "true" ]; then
             echo "==> Building labops-ansible-node..."
             build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/ansible/Dockerfile.node "${REG}/labops-ansible-node:${SLUG}" "${REG}/labops-ansible-node:preview-${SLUG}"
-            NODE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ansible-node:${SLUG}" --format '{{.Manifest.Digest}}' | sed 's/^sha256://')
+            NODE_DIGEST=$(aws ecr-public describe-images --region us-east-1 --repository-name labops-ansible-node --image-ids imageTag="${SLUG}" --query 'imageDetails[0].imageDigest' --output text | sed 's/^sha256://')
             python scripts/manage_image_registry.py record --category lab --name labops-ansible-node \
               --remote "${REG}/labops-ansible-node:${SLUG}" --digest "${NODE_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ansible-node:latest"
           else
