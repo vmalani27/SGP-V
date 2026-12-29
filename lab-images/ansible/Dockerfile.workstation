@@ -52,7 +52,7 @@ RUN id -u student >/dev/null 2>&1 || ( \
 
 # Pre-seed starter demo workspace and navigator defaults
 RUN mkdir -p /home/student/ansible-demo /home/student/lab-1 \
-    && printf 'execution-environment:\n  container-engine: docker\n  image: labops-ee:rocky9\n  pull:\n    policy: missing\nmode: stdout\n' > /home/student/.ansible-navigator.yml \
+    && printf 'ansible-navigator:\n  execution-environment:\n    container-engine: docker\n    image: labops-ee:rocky9\n    pull:\n      policy: missing\n  mode: stdout\n' > /home/student/.ansible-navigator.yml \
     && printf '[defaults]\ninventory = ./inventory.ini\nremote_user = student\nhost_key_checking = false\n' > /home/student/ansible-demo/ansible.cfg \
     && printf '[managed]\nservera.lab.example.com\nserverb.lab.example.com\nserverc.lab.example.com\nserverd.lab.example.com\n' > /home/student/ansible-demo/inventory.ini \
     && chown -R student:student /home/student \

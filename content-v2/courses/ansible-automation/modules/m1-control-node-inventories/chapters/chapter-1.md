@@ -72,21 +72,84 @@ ansible-navigator inventory -m stdout --ce docker --eei labops-ee:rocky9 --pp mi
 
 ## Ad-Hoc Command Fluency
 
-Ad-hoc commands execute a single module directly against targeted hosts or groups:
-
-- `command` (default): Executes a binary without a shell (safer; no pipes or redirection).
-- `shell`: Runs through `/bin/sh` when pipes, redirects, or environment expansion are required.
-- `copy`, `file`, `user`, `systemd`, `dnf`: Declarative, idempotent modules for system state.
-
-Common flags: `-i` (inventory), `-u` (SSH user), `-b` (`become` root), `--limit` (restrict target hosts/groups), `-m` (module), `-a` (module arguments).
+An ad-hoc command runs a single Ansible module against a host pattern directly from the CLI. Use it for connectivity checks, fact queries, and single-step fixes before putting repeatable work into a playbook.
 
 ```bash
-# Check effective privilege escalation across all nodes
-ansible all -i ./inventory.ini -b -m command -a "id"
-
-# Run a shell pipeline only on the web group
-ansible web -i ./inventory.ini -m shell -a "uname -r | cut -d- -f1"
-
-# Ensure a directory exists on the db group
-ansible db -i ./inventory.ini -b -m file -a "path=/srv/labops state=directory mode=0755"
+ansible <host-pattern> -i <inventory> -m <module> -a "<args>" [options]
 ```
+
+You can run the same command directly with `ansible` on the workstation or inside the Execution Environment with `ansible-navigator exec --`:
+
+```bash
+ansible all -m ansible.builtin.ping
+ansible-navigator exec -- ansible all -m ansible.builtin.ping
+```
+
+### `stdout` and Output Modes
+
+- **Module output:** `ansible.builtin.command` and `ansible.builtin.shell` return `stdout`, `stderr`, `rc`, and `changed`. Declarative modules such as `dnf`, `service`, `file`, and `user` return `changed`, `msg`, and state fields instead of raw `stdout`.
+- **Runner output:** `ansible` prints directly to terminal `stdout`. For `ansible-navigator`, set `mode: stdout` in `~/.ansible-navigator.yml` (or pass `-m stdout`) to stream plain text instead of opening the TUI.
+
+| Flag | Purpose |
+| --- | --- |
+| `-i <path>` | Override the inventory file from `ansible.cfg` |
+| `-m <module>` | Module FQCN (defaults to `ansible.builtin.command`) |
+| `-a "<args>"` | Module arguments (`key=value` pairs, or a raw command string) |
+| `-b` | Enable privilege escalation (`sudo` to `root` by default) |
+| `--become-user` | Escalate to a user other than `root` |
+| `-K` | Prompt for the `sudo` password when passwordless `sudo` is absent |
+| `-l <pattern>` | Restrict execution to a subset of hosts or groups |
+| `-o` | Print one line per host |
+| `-C` | Dry-run mode (report intended changes without modifying nodes) |
+| `-D` | Show before/after diffs where supported |
+| `-e "k=v"` | Pass extra variables at highest precedence |
+| `-v` / `-vvv` | Increase output verbosity for SSH and module debugging |
+
+### Core Modules Against `servera`–`serverd`
+
+Prefer stateful `ansible.builtin` modules so repeated runs report `changed: false` when the node already matches the target state.
+
+```bash
+# Facts and connectivity
+ansible all -m ansible.builtin.ping -o
+ansible all -m ansible.builtin.setup -a "filter=ansible_distribution_version" -o
+ansible servera.lab.example.com -m ansible.builtin.setup -a "filter=ansible_default_ipv4"
+
+# Privilege escalation check
+ansible all -b -m ansible.builtin.command -a "id -un" -o
+
+# Packages and services
+ansible all -b -m ansible.builtin.dnf -a "name=chrony state=present"
+ansible web -b -m ansible.builtin.service -a "name=sshd state=started enabled=true"
+
+# Files, content, and users
+ansible all -b -m ansible.builtin.file -a "path=/srv/app state=directory owner=root group=root mode='0755'"
+ansible all -b -m ansible.builtin.copy -a "content='managed-by-ansible\n' dest=/etc/motd mode='0644'"
+ansible all -b -m ansible.builtin.lineinfile -a "path=/etc/sysctl.conf line='net.ipv4.ip_forward=1' state=present"
+ansible all -b -m ansible.builtin.group -a "name=opsgid state=present"
+ansible all -b -m ansible.builtin.user -a "name=deploy group=opsgid shell=/bin/bash state=present"
+```
+
+### `command` vs. `shell`
+
+`ansible.builtin.command` runs binaries directly without a shell, so pipes (`|`), redirects (`>`), and variable expansion (`$VAR`) are treated as literal arguments. Use `ansible.builtin.shell` when you need shell syntax.
+
+```bash
+ansible all -m ansible.builtin.command -a "uname -r"
+ansible all -b -m ansible.builtin.shell -a "df -h | grep '/$'"
+```
+
+Quote arguments carefully so your local shell does not expand `*`, `$VAR`, or `;` before Ansible receives them.
+
+### Host Patterns
+
+| Pattern | Matches |
+| --- | --- |
+| `all` | Every host in the inventory |
+| `web` | Hosts in the `web` group |
+| `web:db` | Hosts in `web` or `db` |
+| `web:&prod` | Hosts in both `web` and `prod` |
+| `prod:!db` | Hosts in `prod` except `db` |
+| `server[a:b].lab.example.com` | `servera.lab.example.com` and `serverb.lab.example.com` |
+
+Check the target list with `ansible-inventory --list` or `--limit` before running destructive changes. If `ANSIBLE_CONFIG` is exported in your environment, it takes precedence over `./ansible.cfg`; check the active config with `ansible --version`.
