@@ -19,12 +19,12 @@ tasks:
     type: terminal_action
     validation:
       command: >-
-        test -f ~/lab-01a/ansible.cfg &&
-        grep -Eq '^[[:space:]]*inventory[[:space:]]*=[[:space:]]*\./inventory\.ini' ~/lab-01a/ansible.cfg &&
-        grep -Eq '^[[:space:]]*remote_user[[:space:]]*=[[:space:]]*student' ~/lab-01a/ansible.cfg &&
-        grep -Eqi '^[[:space:]]*host_key_checking[[:space:]]*=[[:space:]]*false' ~/lab-01a/ansible.cfg &&
-        grep -Eqi '^[[:space:]]*become[[:space:]]*=[[:space:]]*true' ~/lab-01a/ansible.cfg &&
-        echo CFG_OK
+        (test -f /home/student/lab-01a/ansible.cfg &&
+        grep -Eq '^[[:space:]]*inventory[[:space:]]*=[[:space:]]*\./inventory\.ini' /home/student/lab-01a/ansible.cfg &&
+        grep -Eq '^[[:space:]]*remote_user[[:space:]]*=[[:space:]]*student' /home/student/lab-01a/ansible.cfg &&
+        grep -Eqi '^[[:space:]]*host_key_checking[[:space:]]*=[[:space:]]*false' /home/student/lab-01a/ansible.cfg &&
+        grep -Eqi '^[[:space:]]*become[[:space:]]*=[[:space:]]*true' /home/student/lab-01a/ansible.cfg &&
+        echo CFG_OK) || echo CFG_FAIL
       match_type: exact
       expected_output: CFG_OK
     error_message: >-
@@ -39,12 +39,12 @@ tasks:
     type: terminal_action
     validation:
       command: >-
-        ansible-inventory -i ~/lab-01a/inventory.ini --list |
+        (LC_ALL=C.UTF-8 ansible-inventory -i /home/student/lab-01a/inventory.ini --list |
         python3 -c "import sys,json; d=json.load(sys.stdin);
         assert set(d['web']['hosts'])=={'servera.lab.example.com','serverb.lab.example.com'};
         assert set(d['db']['hosts'])=={'serverc.lab.example.com','serverd.lab.example.com'};
         assert set(d['prod']['children'])=={'web','db'};
-        print('INV_OK')"
+        print('INV_OK')") 2>/dev/null || echo INV_FAIL
       match_type: exact
       expected_output: INV_OK
     error_message: >-
@@ -58,7 +58,7 @@ tasks:
     type: terminal_action
     validation:
       command: >-
-        cd ~/lab-01a && ansible all -m ping && ansible all -b -m command -a "id -u" | grep -c '^0$' | grep -qx 4 && echo PING_OK
+        su - student -c 'LC_ALL=C.UTF-8; export LC_ALL; cd /home/student/lab-01a && ansible all -m ping >/dev/null && ansible all -b -m command -a "id -u" -o | grep -c "(stdout) 0" | grep -qx 4 && echo PING_OK' || echo PING_FAIL
       match_type: exact
       expected_output: PING_OK
     error_message: >-
@@ -73,10 +73,10 @@ tasks:
     type: terminal_action
     validation:
       command: >-
-        cd ~/lab-01a &&
-        ansible db -b -m command -a "stat -c %a /srv/lab01a" | grep -c '^755$' | grep -qx 2 &&
+        su - student -c 'LC_ALL=C.UTF-8; export LC_ALL; cd /home/student/lab-01a &&
+        ansible db -b -m command -a "stat -c %a /srv/lab01a" -o | grep -c "(stdout) 755" | grep -qx 2 &&
         ! ansible web -b -m command -a "test -d /srv/lab01a" >/dev/null 2>&1 &&
-        echo MARKER_OK
+        echo MARKER_OK' || echo MARKER_FAIL
       match_type: exact
       expected_output: MARKER_OK
     error_message: >-
