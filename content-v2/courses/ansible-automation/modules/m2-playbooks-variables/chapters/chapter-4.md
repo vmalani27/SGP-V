@@ -27,6 +27,8 @@ A playbook is an ordered YAML list of **plays**. Each play maps a host pattern t
         enabled: true
 ```
 
+To try this play, work inside `~/ansible-demo` and save it as `site.yml`.
+
 ## Module Documentation (`ansible-navigator doc`)
 
 Look up required arguments and return values inside the Execution Environment before writing a task:

@@ -46,29 +46,4 @@ db
 
 ## Dynamic Inventories
 
-When hosts are provisioned dynamically, an executable script can return inventory data as JSON when invoked with `--list`:
-
-```python
-#!/usr/bin/env python3
-import json
-import sys
-
-inventory = {
-    "web": {"hosts": ["servera.lab.example.com", "serverb.lab.example.com"]},
-    "db": {"hosts": ["serverc.lab.example.com", "serverd.lab.example.com"]},
-    "_meta": {"hostvars": {}},
-}
-
-if "--list" in sys.argv:
-    print(json.dumps(inventory))
-else:
-    print(json.dumps({}))
-```
-
-Make the script executable and pass it with `-i`:
-
-```bash
-chmod +x ./dyn_inv.py
-ansible-inventory -i ./dyn_inv.py --graph
-ansible all -i ./dyn_inv.py -m ansible.builtin.ping -o
-```
+In cloud and autoscaling environments where hosts change frequently, Ansible can also source inventory data dynamically from inventory plugins or external scripts that output JSON via `--list`. Pass any dynamic source with `-i` just like a static file.

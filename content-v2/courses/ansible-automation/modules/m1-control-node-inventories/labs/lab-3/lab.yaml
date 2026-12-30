@@ -6,7 +6,6 @@ environment: ansible-automation
 objectives:
   - Build a multi-group inventory using host ranges and nested parent groups
   - Organize variables across group_vars and host_vars with predictable precedence
-  - Author an executable Python dynamic inventory script returning valid Ansible JSON
 
 tasks:
   - id: ranges-and-children-inventory
@@ -40,19 +39,3 @@ tasks:
       expected_output: VARS_OK
     error_message: >-
       Resolved app_port values do not match 8080 (servera), 80 (serverb), and 5432 (serverc/serverd).
-
-  - id: dynamic-inventory-script
-    summary: Create an executable Python dynamic inventory script in ~/lab-3/dyn_inv.py.
-    prompt: >-
-      Create an executable script `~/lab-3/dyn_inv.py` that returns valid Ansible JSON when called
-      with `--list`, mapping `servera.lab.example.com`–`serverd.lab.example.com` into `web` and `db`
-      groups with `_meta.hostvars`.
-    type: terminal_action
-    validation:
-      execution_user: student
-      command: >-
-        (test -x /home/student/lab-3/dyn_inv.py && LC_ALL=C.UTF-8 HOME=/home/student PATH=/usr/local/bin:/usr/bin:/bin bash -c 'ansible-inventory -i /home/student/lab-3/dyn_inv.py --list | python3 -c "import sys,json; d=json.load(sys.stdin); hosts=set(d.get(\"web\",{}).get(\"hosts\",[]))|set(d.get(\"db\",{}).get(\"hosts\",[])); assert hosts=={\"servera.lab.example.com\",\"serverb.lab.example.com\",\"serverc.lab.example.com\",\"serverd.lab.example.com\"}"') >/dev/null 2>&1 && echo DYN_OK || echo DYN_FAIL
-      match_type: exact
-      expected_output: DYN_OK
-    error_message: >-
-      ~/lab-3/dyn_inv.py is missing, not executable, or does not return valid JSON covering servera–serverd in web and db groups.

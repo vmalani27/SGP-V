@@ -32,6 +32,8 @@ Play 1 completes all of its tasks across every target host before Play 2 starts.
         status_code: 200
 ```
 
+To try this play, work inside `~/ansible-demo` and save it as `multi.yml`.
+
 ## Remote User Resolution Order
 
 Ansible picks the SSH login user using this order (first match wins):
