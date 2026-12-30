@@ -1,7 +1,9 @@
 id: m5-system-roles-capstone
-title: "System Roles, Diagnostics & Capstone"
-description: Applying fedora.linux_system_roles, troubleshooting failed plays, and completing a state-graded multi-node capstone.
+title: "M5: Operations & Exam Readiness"
+description: Linux System Roles, playbook troubleshooting, and a state-graded 4-node EX294 capstone.
 order: 5
 items:
   - type: chapter
-    id: chapter-9
+    id: chapter-11
+  - type: chapter
+    id: chapter-12

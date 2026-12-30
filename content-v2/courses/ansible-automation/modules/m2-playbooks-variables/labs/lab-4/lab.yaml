@@ -1,0 +1,28 @@
+id: lab-4
+title: "LAB-4 — Single-Play Web Convergence"
+difficulty: intermediate
+environment: ansible-automation
+
+objectives:
+  - Author a valid single-play YAML playbook using FQCNs
+  - Converge package, file, and service state on the web group
+  - Verify idempotency with changed=0 on a second playbook run
+
+tasks:
+  - id: web-convergence
+    summary: Converge httpd, index.html, and service state on the web group.
+    prompt: >-
+      From `~/lab-4`, write and run a single-play playbook against the `web` group
+      (`servera.lab.example.com`, `serverb.lab.example.com`) so that `httpd` is installed,
+      `/var/www/html/index.html` contains `Welcome to LabOps Web`, and `httpd` is active,
+      enabled, and serving HTTP `200` on port `80`. Re-run the playbook and confirm `changed=0`.
+    type: terminal_action
+    validation:
+      execution_user: student
+      command: >-
+        (LC_ALL=C.UTF-8 HOME=/home/student PATH=/usr/local/bin:/usr/bin:/bin bash -c 'cd /home/student/lab-4 &&
+        test "$(ansible web -b -m ansible.builtin.shell -a "rpm -q httpd && systemctl is-active httpd && systemctl is-enabled httpd && grep -q \"Welcome to LabOps Web\" /var/www/html/index.html && curl -s -o /dev/null -w %{http_code} http://127.0.0.1/" -o 2>/dev/null | grep -c "200")" -eq 2') && echo LAB4_OK || echo LAB4_FAIL
+      match_type: exact
+      expected_output: LAB4_OK
+    error_message: >-
+      One or more web nodes do not have httpd installed/active/enabled, the expected index.html content, or an HTTP 200 response on port 80.

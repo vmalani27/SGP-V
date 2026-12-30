@@ -1,5 +1,5 @@
 id: lab-2
-title: "LAB-02 — Execution Environments, host_vars/group_vars & Dynamic Inventory"
+title: "LAB-2 — Execution Environments, host_vars/group_vars & Dynamic Inventory"
 difficulty: intermediate
 environment: ansible-automation
 

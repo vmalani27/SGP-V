@@ -65,6 +65,7 @@ jobs:
       lab_git_fundamentals: ${{ steps.filter.outputs.lab_git_fundamentals }}
       lab_ansible_workstation: ${{ steps.filter.outputs.lab_ansible_workstation }}
       lab_ansible_node: ${{ steps.filter.outputs.lab_ansible_node }}
+      lab_ansible_ee: ${{ steps.filter.outputs.lab_ansible_ee }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -105,6 +106,8 @@ jobs:
               - 'lab-images/ansible/Dockerfile.workstation'
             lab_ansible_node:
               - 'lab-images/ansible/Dockerfile.node'
+            lab_ansible_ee:
+              - 'lab-images/ansible/ee/Dockerfile'
 
   # ── 1. BUILD & PACK CURRICULUM CONTENT ───────────────────────────
   build-content:
@@ -308,6 +311,16 @@ jobs:
               --remote "${REG}/labops-ansible-node:${SLUG}" --digest "${NODE_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ansible-node:latest"
           else
             echo "==> Skipping labops-ansible-node: unchanged."
+          fi
+
+          # 12. Ansible EX294 Execution Environment
+          if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ansible_ee }}" = "true" ]; then
+            echo "==> Building labops-ee..."
+            docker build -t "${REG}/labops-ee:rocky9" -t "${REG}/labops-ee:${SLUG}" -f ./lab-images/ansible/ee/Dockerfile ./lab-images/ansible/ee
+            docker push "${REG}/labops-ee:rocky9"
+            docker push "${REG}/labops-ee:${SLUG}"
+          else
+            echo "==> Skipping labops-ee: unchanged."
           fi
 
           echo "Exporting images.json from DynamoDB..."
