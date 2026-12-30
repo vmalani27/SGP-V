@@ -39,12 +39,11 @@ tasks:
     type: terminal_action
     validation:
       command: >-
-        (LC_ALL=C.UTF-8 ansible-inventory -i /home/student/lab-01a/inventory.ini --list |
-        python3 -c "import sys,json; d=json.load(sys.stdin);
-        assert set(d['web']['hosts'])=={'servera.lab.example.com','serverb.lab.example.com'};
-        assert set(d['db']['hosts'])=={'serverc.lab.example.com','serverd.lab.example.com'};
-        assert set(d['prod']['children'])=={'web','db'};
-        print('INV_OK')") 2>/dev/null || echo INV_FAIL
+        python3 -c "import configparser; c=configparser.ConfigParser(allow_no_value=True); c.read('/home/student/lab-01a/inventory.ini');
+        w=set(c['web']) if 'web' in c else set();
+        d=set(c['db']) if 'db' in c else set();
+        p=set(c['prod:children']) if 'prod:children' in c else set();
+        print('INV_OK' if w=={'servera.lab.example.com','serverb.lab.example.com'} and d=={'serverc.lab.example.com','serverd.lab.example.com'} and p=={'web','db'} else 'INV_FAIL')"
       match_type: exact
       expected_output: INV_OK
     error_message: >-
