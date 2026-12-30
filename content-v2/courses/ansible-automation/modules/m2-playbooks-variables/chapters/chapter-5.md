@@ -4,8 +4,12 @@ A single playbook can contain **multiple plays** executed strictly from top to b
 
 ## Multi-Play Ordering
 
-- Play 1 executes all of its tasks across its target hosts before Play 2 begins.
-- A common pattern is pairing a **privileged configuration play** (`become: true` on `web`) with an **unprivileged verification play** (`become: false` on a second host such as `db` or `serverc.lab.example.com`).
+A single play only has one `hosts:` pattern and one play-level `become:` setting. Multiple plays in one file execute strictly from top to bottom, letting you model multi-tier workflows with least privilege:
+
+1. **Play 1 (`web`, `become: true`):** Installs `httpd`, deploys `index.html`, and starts the service as `root`.
+2. **Play 2 (`serverc.lab.example.com`, `become: false`):** Tests `http://servera.lab.example.com/` from a separate host as a normal user, proving network reachability instead of only checking localhost.
+
+Play 1 completes all of its tasks across every target host before Play 2 starts.
 
 ```yaml
 ---

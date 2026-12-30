@@ -1,29 +1,32 @@
 id: lab-5
-title: "LAB-5 — Multi-Play Service & Verification Flow"
+title: "LAB-5 — Multi-Play Service & Least-Privilege Verification"
 difficulty: intermediate
 environment: ansible-automation
 
 objectives:
-  - Author a two-play playbook targeting different host groups in sequence
-  - Apply play-level privilege escalation for configuration and disable it for verification
-  - Confirm cross-host HTTP 200 reachability and clean re-run state
+  - Author a two-play playbook targeting separate nodes with different privilege levels
+  - Provision an application account and config artifact on serverc with become: true
+  - Verify cross-host reachability from servera with become: false without modifying unrelated nodes
 
 tasks:
-  - id: multi-play-service-and-verify
-    summary: Configure web tier with become: true and verify from serverc with become: false.
+  - id: multi-play-app-and-verify
+    summary: "Provision lab5app on serverc with become: true and verify from servera with become: false."
     prompt: >-
-      From `~/lab-5`, write and run a two-play playbook: the first play (`become: true`) ensures
-      `httpd` is installed, active, enabled, and serving `LabOps Multi-Play OK` at
-      `/var/www/html/index.html` on `servera.lab.example.com`; the second play (`become: false`)
-      verifies HTTP `200` against `http://servera.lab.example.com/` from `serverc.lab.example.com`.
+      From `~/lab-5`, write and run a two-play playbook: Play 1 (`become: true` on
+      `serverc.lab.example.com`) creates user `lab5app` and directory `/srv/lab5` (owned by
+      `lab5app`, mode `0755`) containing `/srv/lab5/status.txt` with `LAB5_READY`; Play 2
+      (`become: false` on `servera.lab.example.com`) checks that `serverc.lab.example.com`
+      is reachable and writes `VERIFIED` to `/tmp/lab5-check.ok` as `student`. Leave
+      `serverb.lab.example.com` and `serverd.lab.example.com` untouched.
     type: terminal_action
     validation:
       execution_user: student
       command: >-
         (LC_ALL=C.UTF-8 HOME=/home/student PATH=/usr/local/bin:/usr/bin:/bin bash -c 'cd /home/student/lab-5 &&
-        ansible servera.lab.example.com -b -m ansible.builtin.shell -a "rpm -q httpd && systemctl is-active httpd && systemctl is-enabled httpd && grep -q \"LabOps Multi-Play OK\" /var/www/html/index.html" >/dev/null 2>&1 &&
-        ansible serverc.lab.example.com -m ansible.builtin.uri -a "url=http://servera.lab.example.com/ status_code=200" >/dev/null 2>&1') && echo LAB5_OK || echo LAB5_FAIL
+        ansible serverc.lab.example.com -b -m ansible.builtin.shell -a "id lab5app && test \"$(stat -c %U:%a /srv/lab5)\" = \"lab5app:755\" && grep -q LAB5_READY /srv/lab5/status.txt" >/dev/null 2>&1 &&
+        ansible servera.lab.example.com -m ansible.builtin.shell -a "test \"$(stat -c %U /tmp/lab5-check.ok)\" = \"student\" && grep -q VERIFIED /tmp/lab5-check.ok" >/dev/null 2>&1 &&
+        ! ansible serverb.lab.example.com,serverd.lab.example.com -b -m ansible.builtin.command -a "test -d /srv/lab5" >/dev/null 2>&1') && echo LAB5_OK || echo LAB5_FAIL
       match_type: exact
       expected_output: LAB5_OK
     error_message: >-
-      Either servera.lab.example.com is not serving the expected content via active/enabled httpd, or serverc.lab.example.com cannot reach HTTP 200.
+      Check that lab5app and /srv/lab5/status.txt (LAB5_READY) exist on serverc, /tmp/lab5-check.ok (VERIFIED, owned by student) exists on servera, and serverb/serverd remain untouched.
