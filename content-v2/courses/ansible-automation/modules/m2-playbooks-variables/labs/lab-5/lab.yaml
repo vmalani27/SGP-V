@@ -10,14 +10,12 @@ objectives:
 
 tasks:
   - id: multi-play-app-and-verify
-    summary: "Provision lab5app on serverc with become: true and verify from servera with become: false."
+    summary: Prepare the application directory on serverc and record a verification marker on servera.
     prompt: >-
-      From `~/lab-5`, write and run a two-play playbook: Play 1 (`become: true` on
-      `serverc.lab.example.com`) creates user `lab5app` and directory `/srv/lab5` (owned by
-      `lab5app`, mode `0755`) containing `/srv/lab5/status.txt` with `LAB5_READY`; Play 2
-      (`become: false` on `servera.lab.example.com`) checks that `serverc.lab.example.com`
-      is reachable and writes `VERIFIED` to `/tmp/lab5-check.ok` as `student`. Leave
-      `serverb.lab.example.com` and `serverd.lab.example.com` untouched.
+      From `~/lab-5`, configure `serverc.lab.example.com` with user `lab5app` and directory
+      `/srv/lab5` (owned by `lab5app`, mode `0755`) containing `status.txt` with `LAB5_READY`.
+      On `servera.lab.example.com`, record `VERIFIED` in `/tmp/lab5-check.ok` owned by `student`.
+      Leave `serverb.lab.example.com` and `serverd.lab.example.com` unchanged.
     type: terminal_action
     validation:
       execution_user: student
