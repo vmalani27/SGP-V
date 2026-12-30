@@ -5,8 +5,8 @@ environment: ansible-automation
 
 objectives:
   - Author a two-play playbook targeting separate nodes with different privilege levels
-  - Provision an application account and config artifact on serverc with become: true
-  - Verify cross-host reachability from servera with become: false without modifying unrelated nodes
+  - "Provision an application account and config artifact on serverc with become: true"
+  - "Verify cross-host reachability from servera with become: false without modifying unrelated nodes"
 
 tasks:
   - id: multi-play-app-and-verify
