@@ -3,6 +3,8 @@ name: publish-dev-preview
 on:
   push:
     branches:
+      - 'feat/**'
+      - 'feat-*'
       - 'feature/**'
       - 'feature-*'
       - 'fix/**'
@@ -291,8 +293,7 @@ jobs:
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ansible_workstation }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_centos }}" = "true" ]; then
             echo "==> Building labops-ansible-workstation..."
             build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/ansible/Dockerfile.workstation "${REG}/labops-ansible-workstation:${SLUG}" "${REG}/labops-ansible-workstation:preview-${SLUG}"
-            ANSIBLE_DIGEST=$(aws ecr-public describe-images --region us-east-1 --repository-name labops-ansible-workstation --image-ids imageTag="${SLUG}" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null | sed 's/^sha256://')
-            [ -n "${ANSIBLE_DIGEST}" ] && [ "${ANSIBLE_DIGEST}" != "None" ] || ANSIBLE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ansible-workstation:${SLUG}" --format '{{.Manifest.Digest}}' | sed 's/^sha256://')
+            ANSIBLE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ansible-workstation:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
             test -n "${ANSIBLE_DIGEST}"
             python scripts/manage_image_registry.py record --category lab --name labops-ansible-workstation \
               --remote "${REG}/labops-ansible-workstation:${SLUG}" --digest "${ANSIBLE_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ansible-workstation:latest"
@@ -304,8 +305,7 @@ jobs:
           if [ "${FORCE}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_ansible_node }}" = "true" ] || [ "${{ needs.setup-slug.outputs.lab_centos }}" = "true" ]; then
             echo "==> Building labops-ansible-node..."
             build_and_push_lab "${REG}/labops-centos:stream9" ./lab-images/ansible/Dockerfile.node "${REG}/labops-ansible-node:${SLUG}" "${REG}/labops-ansible-node:preview-${SLUG}"
-            NODE_DIGEST=$(aws ecr-public describe-images --region us-east-1 --repository-name labops-ansible-node --image-ids imageTag="${SLUG}" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null | sed 's/^sha256://')
-            [ -n "${NODE_DIGEST}" ] && [ "${NODE_DIGEST}" != "None" ] || NODE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ansible-node:${SLUG}" --format '{{.Manifest.Digest}}' | sed 's/^sha256://')
+            NODE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ansible-node:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
             test -n "${NODE_DIGEST}"
             python scripts/manage_image_registry.py record --category lab --name labops-ansible-node \
               --remote "${REG}/labops-ansible-node:${SLUG}" --digest "${NODE_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ansible-node:latest"
@@ -319,6 +319,10 @@ jobs:
             docker build -t "${REG}/labops-ee:rocky9" -t "${REG}/labops-ee:${SLUG}" -f ./lab-images/ansible/ee/Dockerfile ./lab-images/ansible/ee
             docker push "${REG}/labops-ee:rocky9"
             docker push "${REG}/labops-ee:${SLUG}"
+            EE_DIGEST=$(docker buildx imagetools inspect "${REG}/labops-ee:${SLUG}" --raw | sha256sum | cut -d' ' -f1)
+            test -n "${EE_DIGEST}"
+            python scripts/manage_image_registry.py record --category lab --name labops-ee \
+              --remote "${REG}/labops-ee:${SLUG}" --digest "${EE_DIGEST}" --commit "${GITHUB_SHA}" --slug "${SLUG}" --alias "labops-ee:rocky9"
           else
             echo "==> Skipping labops-ee: unchanged."
           fi

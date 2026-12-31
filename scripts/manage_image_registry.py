@@ -69,6 +69,9 @@ def check_missing(slug: str | None) -> dict:
         "labops-docker-fundamentals",
         "labops-docker-build",
         "labops-git-fundamentals",
+        "labops-ansible-workstation",
+        "labops-ansible-node",
+        "labops-ee",
     ]
 
     status = {}
